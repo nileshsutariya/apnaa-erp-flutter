@@ -496,6 +496,9 @@ class _DeliveryChallanFormScreenState
           itemLabel: item['name']?.toString() ?? '',
           unitId: l['unit_id']?.toString() ?? '',
           unitLabel: unit['symbol']?.toString() ?? unit['name']?.toString() ?? '',
+          unitAllowDecimal: unit.containsKey('allow_decimal')
+              ? unit['allow_decimal'] == true
+              : true,
           quantityText: (l['quantity'] ?? 1).toString(),
           batchNo: l['batch_no']?.toString() ?? '',
           serialNumbers: serials,

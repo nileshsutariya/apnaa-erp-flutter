@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../core/network/api_client.dart';
 import '../core/theme/app_theme.dart';
 import '../core/utils/formatters.dart';
@@ -15,6 +16,7 @@ class LineDraft {
   String itemLabel;
   String unitId;
   String unitLabel;
+  bool unitAllowDecimal;
   String quantityText;
   String rateText;
   String discountText;
@@ -37,6 +39,7 @@ class LineDraft {
     this.itemLabel = '',
     this.unitId = '',
     this.unitLabel = '',
+    this.unitAllowDecimal = true,
     this.quantityText = '1',
     this.rateText = '0',
     this.discountText = '0',
@@ -77,6 +80,8 @@ class LineDraft {
         itemId: itemId,
         itemLabel: itemLabel,
         unitId: unitId,
+        unitLabel: unitLabel,
+        unitAllowDecimal: unitAllowDecimal,
         quantity: quantity,
         rate: rate,
         discountPercent: discountPercent,
@@ -169,6 +174,9 @@ class _LineItemsEditorState extends State<LineItemsEditor> {
         unitLabel: item['base_unit']?['symbol']?.toString() ??
             item['base_unit_symbol']?.toString() ??
             '',
+        unitAllowDecimal: item['base_unit'] != null
+            ? item['base_unit']['allow_decimal'] == true
+            : true,
         rateText: rate.toString(),
         gstText: (item['gst_rate'] ?? 18).toString(),
         trackInventory: item['track_inventory'] != false,
@@ -394,6 +402,9 @@ class _LineItemsEditorState extends State<LineItemsEditor> {
                   line.unitLabel = raw['base_unit']?['symbol']?.toString() ??
                       raw['base_unit_symbol']?.toString() ??
                       line.unitLabel;
+                  if (raw['base_unit'] is Map) {
+                    line.unitAllowDecimal = raw['base_unit']['allow_decimal'] == true;
+                  }
                   line.rateText = rate.toString();
                   line.gstText = (raw['gst_rate'] ?? 18).toString();
                   line.trackInventory = raw['track_inventory'] != false;
@@ -415,16 +426,37 @@ class _LineItemsEditorState extends State<LineItemsEditor> {
               children: [
                 Expanded(
                   flex: 2,
-                  child: TextFormField(
-                    key: ValueKey('qty-$idx-${line.itemId}'),
-                    initialValue: line.quantityText,
-                    keyboardType: TextInputType.numberWithOptions(
-                      decimal: !line.isSerial,
-                    ),
-                    decoration: const InputDecoration(labelText: 'Qty *'),
-                    onChanged: (v) {
-                      line.quantityText = v;
-                      widget.onChanged();
+                  child: Builder(
+                    builder: (context) {
+                      final allowDecimal = line.unitAllowDecimal && !line.isSerial;
+                      return TextFormField(
+                        key: ValueKey(
+                            'qty-$idx-${line.itemId}-${line.unitId}-$allowDecimal'),
+                        initialValue: line.quantityText,
+                        keyboardType: TextInputType.numberWithOptions(
+                          decimal: allowDecimal,
+                        ),
+                        inputFormatters: [
+                          allowDecimal
+                              ? FilteringTextInputFormatter.allow(
+                                  RegExp(r'^\d*\.?\d{0,4}'),
+                                )
+                              : FilteringTextInputFormatter.digitsOnly,
+                        ],
+                        decoration: const InputDecoration(labelText: 'Qty *'),
+                        validator: (v) {
+                          final q = double.tryParse(v ?? '') ?? 0;
+                          if (q <= 0) return 'Required';
+                          if (!allowDecimal && !ErpValidators.isWholeNumber(q)) {
+                            return 'Whole # only';
+                          }
+                          return null;
+                        },
+                        onChanged: (v) {
+                          line.quantityText = v;
+                          widget.onChanged();
+                        },
+                      );
                     },
                   ),
                 ),
@@ -442,6 +474,7 @@ class _LineItemsEditorState extends State<LineItemsEditor> {
                       setState(() {
                         line.unitId = opt.id;
                         line.unitLabel = opt.label;
+                        line.unitAllowDecimal = opt.raw['allow_decimal'] == true;
                       });
                       widget.onChanged();
                     },

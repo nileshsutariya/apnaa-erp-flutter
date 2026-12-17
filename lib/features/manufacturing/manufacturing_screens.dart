@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/network/api_client.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/validators/erp_validators.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/erp_services.dart';
+import '../../widgets/serial_selector_sheet.dart';
 import '../../widgets/ui_kit.dart';
 
 class ManufacturingHubScreen extends ConsumerWidget {
@@ -146,6 +149,9 @@ class _ManufacturingListScreenState extends State<_ManufacturingListScreen> {
                       final status = r['status']?.toString() ?? 'active';
                       return Card(
                         child: ListTile(
+                          onTap: widget.endpoint == '/production-vouchers'
+                              ? () => _showProductionDetail(r['id'].toString())
+                              : null,
                           title: Text(title,
                               style: const TextStyle(fontWeight: FontWeight.w700)),
                           subtitle: Text(
@@ -158,6 +164,23 @@ class _ManufacturingListScreenState extends State<_ManufacturingListScreen> {
                           trailing: widget.postable && status == 'draft'
                               ? TextButton(
                                   onPressed: () async {
+                                    if (widget.endpoint == '/production-vouchers') {
+                                      final posted = await showModalBottomSheet<bool>(
+                                        context: context,
+                                        isScrollControlled: true,
+                                        useSafeArea: true,
+                                        shape: const RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.vertical(
+                                              top: Radius.circular(20)),
+                                        ),
+                                        builder: (_) => _PostProductionSheet(
+                                          voucherId: r['id'].toString(),
+                                          docNo: title,
+                                        ),
+                                      );
+                                      if (posted == true) _load();
+                                      return;
+                                    }
                                     try {
                                       await ErpServices.post(
                                           '${widget.endpoint}/${r['id']}/post');
@@ -180,6 +203,477 @@ class _ManufacturingListScreenState extends State<_ManufacturingListScreen> {
                     },
                   ),
                 ),
+    );
+  }
+
+  Future<void> _showProductionDetail(String id) async {
+    try {
+      final pv = await ErpServices.get('/production-vouchers/$id');
+      if (!mounted) return;
+      final comps = (pv['components'] as List?) ?? const [];
+      final outs = (pv['outputs'] as List?) ?? const [];
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        builder: (ctx) => Padding(
+          padding: const EdgeInsets.all(16),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Production ${pv['doc_no'] ?? ''}',
+                        style: const TextStyle(
+                            fontSize: 17, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    StatusBadge(status: pv['status']?.toString() ?? 'draft'),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                const Text('Raw Materials Consumed',
+                    style:
+                        TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 6),
+                ...comps.map((raw) {
+                  final c = raw as Map;
+                  final serials = (c['serial_numbers'] as List?) ?? const [];
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${c['component_item']?['name'] ?? 'Raw Item'} — ${c['actual_quantity'] ?? c['planned_quantity']} ${c['unit']?['symbol'] ?? ''}',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        if (serials.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              children: serials
+                                  .map((s) => Chip(
+                                        label: Text(s.toString(),
+                                            style: const TextStyle(
+                                                fontSize: 11)),
+                                        visualDensity: VisualDensity.compact,
+                                      ))
+                                  .toList(),
+                            ),
+                          ),
+                      ],
+                    ),
+                  );
+                }),
+                const Divider(),
+                const Text('Outputs, By-Products & Wastage',
+                    style:
+                        TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 6),
+                ...outs.map((raw) {
+                  final o = raw as Map;
+                  final serials = (o['serial_numbers'] as List?) ?? const [];
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${o['item']?['name'] ?? 'Output'} (${ErpFormat.titleize(o['output_type']?.toString() ?? 'good_product')}) — ${o['actual_quantity'] ?? o['planned_quantity']} ${o['unit']?['symbol'] ?? ''}',
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        if (serials.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 4),
+                            child: Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              children: serials
+                                  .map((s) => Chip(
+                                        label: Text(s.toString(),
+                                            style: const TextStyle(
+                                                fontSize: 11)),
+                                        visualDensity: VisualDensity.compact,
+                                      ))
+                                  .toList(),
+                            ),
+                          ),
+                      ],
+                    ),
+                  );
+                }),
+              ],
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) showErpSnack(context, apiErrorMessage(e), isError: true);
+    }
+  }
+}
+
+class _PostProductionSheet extends StatefulWidget {
+  final String voucherId;
+  final String docNo;
+  const _PostProductionSheet({required this.voucherId, required this.docNo});
+
+  @override
+  State<_PostProductionSheet> createState() => _PostProductionSheetState();
+}
+
+class _PostProductionSheetState extends State<_PostProductionSheet> {
+  bool _loading = true;
+  bool _posting = false;
+  Map<String, dynamic> _voucher = const {};
+  List<Map<String, dynamic>> _comps = [];
+  List<Map<String, dynamic>> _outs = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final pv = await ErpServices.get('/production-vouchers/${widget.voucherId}');
+      if (!mounted) return;
+      final comps = ((pv['components'] as List?) ?? const []).map((raw) {
+        final c = raw as Map;
+        final item = c['component_item'] is Map ? c['component_item'] as Map : const {};
+        final unit = c['unit'] is Map ? c['unit'] as Map : const {};
+        return <String, dynamic>{
+          'id': c['id']?.toString() ?? '',
+          'item_id': c['component_item_id']?.toString() ?? '',
+          'item_name': item['name']?.toString() ?? 'Raw Input',
+          'unit_symbol': unit['symbol']?.toString() ?? '',
+          'allow_decimal': unit.containsKey('allow_decimal') ? unit['allow_decimal'] == true : true,
+          'track_serial': item['track_serial'] == true || item['stock_management_type'] == 'serial',
+          'qty_text': (c['planned_quantity'] ?? 0).toString(),
+          'serials': (c['serial_numbers'] is List)
+              ? (c['serial_numbers'] as List).map((e) => e.toString()).toList()
+              : <String>[],
+        };
+      }).toList();
+
+      final outs = ((pv['outputs'] as List?) ?? const []).map((raw) {
+        final o = raw as Map;
+        final item = o['item'] is Map ? o['item'] as Map : const {};
+        final unit = o['unit'] is Map ? o['unit'] as Map : const {};
+        return <String, dynamic>{
+          'id': o['id']?.toString() ?? '',
+          'item_id': o['item_id']?.toString() ?? '',
+          'item_name': item['name']?.toString() ?? 'Output Item',
+          'output_type': o['output_type']?.toString() ?? 'good_product',
+          'unit_symbol': unit['symbol']?.toString() ?? '',
+          'allow_decimal': unit.containsKey('allow_decimal') ? unit['allow_decimal'] == true : true,
+          'track_serial': item['track_serial'] == true || item['stock_management_type'] == 'serial',
+          'qty_text': (o['planned_quantity'] ?? 0).toString(),
+          'cost_allocation_percent': (o['cost_allocation_percent'] ?? 0).toString(),
+          'serials': (o['serial_numbers'] is List)
+              ? (o['serial_numbers'] as List).map((e) => e.toString()).toList()
+              : <String>[],
+        };
+      }).toList();
+
+      setState(() {
+        _voucher = pv;
+        _comps = comps;
+        _outs = outs;
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        showErpSnack(context, apiErrorMessage(e), isError: true);
+        Navigator.pop(context, false);
+      }
+    }
+  }
+
+  Future<void> _submit() async {
+    for (final c in _comps) {
+      final qty = double.tryParse(c['qty_text']?.toString() ?? '') ?? 0;
+      final isSerial = c['track_serial'] == true;
+      final allowDecimal = (c['allow_decimal'] == true) && !isSerial;
+      if (!allowDecimal && !ErpValidators.isWholeNumber(qty)) {
+        showErpSnack(context, '${c['item_name']}: enter a whole number.', isError: true);
+        return;
+      }
+      if (isSerial && qty > 0) {
+        final req = qty.round();
+        final serials = c['serials'] as List<String>;
+        if (serials.length != req) {
+          showErpSnack(
+            context,
+            '${c['item_name']} requires $req consumed serial(s); selected ${serials.length}.',
+            isError: true,
+          );
+          return;
+        }
+      }
+    }
+    for (final o in _outs) {
+      final qty = double.tryParse(o['qty_text']?.toString() ?? '') ?? 0;
+      final isSerial = o['track_serial'] == true;
+      final allowDecimal = (o['allow_decimal'] == true) && !isSerial;
+      if (!allowDecimal && !ErpValidators.isWholeNumber(qty)) {
+        showErpSnack(context, '${o['item_name']}: enter a whole number.', isError: true);
+        return;
+      }
+      if (isSerial && qty > 0) {
+        final req = qty.round();
+        final serials = o['serials'] as List<String>;
+        if (serials.length != req) {
+          showErpSnack(
+            context,
+            '${o['item_name']} requires $req produced serial(s); entered ${serials.length}.',
+            isError: true,
+          );
+          return;
+        }
+      }
+    }
+
+    setState(() => _posting = true);
+    try {
+      var goodSum = 0.0;
+      var totalSum = 0.0;
+      for (final o in _outs) {
+        final q = double.tryParse(o['qty_text']?.toString() ?? '') ?? 0;
+        totalSum += q;
+        if (o['output_type'] == 'good_product') goodSum += q;
+      }
+      await ErpServices.post('/production-vouchers/${widget.voucherId}/post', data: {
+        'actual_output_quantity': goodSum > 0
+            ? goodSum
+            : (totalSum > 0 ? totalSum : _voucher['planned_output_quantity'] ?? 1),
+        'components': _comps
+            .map((c) => {
+                  'id': c['id'],
+                  'actual_quantity': double.tryParse(c['qty_text']?.toString() ?? '') ?? 0,
+                  'serial_numbers': c['serials'],
+                })
+            .toList(),
+        'outputs': _outs
+            .map((o) => {
+                  'id': o['id'],
+                  'actual_quantity': double.tryParse(o['qty_text']?.toString() ?? '') ?? 0,
+                  'cost_allocation_percent':
+                      double.tryParse(o['cost_allocation_percent']?.toString() ?? '') ?? 0,
+                  'serial_numbers': o['serials'],
+                })
+            .toList(),
+      });
+      if (mounted) {
+        showErpSnack(context, 'Production posted.');
+        Navigator.pop(context, true);
+      }
+    } catch (e) {
+      if (mounted) showErpSnack(context, apiErrorMessage(e), isError: true);
+    } finally {
+      if (mounted) setState(() => _posting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        16,
+        16,
+        MediaQuery.of(context).viewInsets.bottom + 16,
+      ),
+      child: _loading
+          ? const SizedBox(
+              height: 180,
+              child: Center(child: CircularProgressIndicator()),
+            )
+          : SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Post Production — ${widget.docNo}',
+                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text('Raw Materials Consumed',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 8),
+                  ..._comps.asMap().entries.map((entry) {
+                    final idx = entry.key;
+                    final c = entry.value;
+                    final isSerial = c['track_serial'] == true;
+                    final allowDecimal = (c['allow_decimal'] == true) && !isSerial;
+                    final qty = double.tryParse(c['qty_text']?.toString() ?? '') ?? 0;
+                    final req = qty > 0 ? qty.round() : 0;
+                    final serials = c['serials'] as List<String>;
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text('${c['item_name']} (${c['unit_symbol']})',
+                                      style: const TextStyle(fontWeight: FontWeight.w600)),
+                                ),
+                                SizedBox(
+                                  width: 90,
+                                  child: TextFormField(
+                                    initialValue: c['qty_text']?.toString() ?? '0',
+                                    keyboardType: TextInputType.numberWithOptions(
+                                      decimal: allowDecimal,
+                                    ),
+                                    inputFormatters: [
+                                      allowDecimal
+                                          ? FilteringTextInputFormatter.allow(
+                                              RegExp(r'^\d*\.?\d{0,4}'))
+                                          : FilteringTextInputFormatter.digitsOnly,
+                                    ],
+                                    decoration: const InputDecoration(
+                                      labelText: 'Actual',
+                                      isDense: true,
+                                    ),
+                                    onChanged: (v) => setState(
+                                        () => _comps[idx]['qty_text'] = v),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (isSerial) ...[
+                              const SizedBox(height: 8),
+                              OutlinedButton.icon(
+                                icon: const Icon(Icons.qr_code, size: 16),
+                                label: Text(
+                                    'Consumed Serials (${serials.length}/$req)'),
+                                onPressed: () async {
+                                  final picked =
+                                      await showOutwardSerialSelectorSheet(
+                                    context,
+                                    itemId: c['item_id'].toString(),
+                                    itemName: c['item_name'].toString(),
+                                    godownId: _voucher['consumption_godown_id']
+                                            ?.toString() ??
+                                        '',
+                                    godownName:
+                                        _voucher['consumption_godown_name']
+                                            ?.toString(),
+                                    quantity: qty,
+                                    initialSelected: serials,
+                                  );
+                                  if (picked != null && mounted) {
+                                    setState(
+                                        () => _comps[idx]['serials'] = picked);
+                                  }
+                                },
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+                  const SizedBox(height: 8),
+                  const Text('Outputs, By-Products & Wastage',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 8),
+                  ..._outs.asMap().entries.map((entry) {
+                    final idx = entry.key;
+                    final o = entry.value;
+                    final isSerial = o['track_serial'] == true;
+                    final allowDecimal = (o['allow_decimal'] == true) && !isSerial;
+                    final qty = double.tryParse(o['qty_text']?.toString() ?? '') ?? 0;
+                    final req = qty > 0 ? qty.round() : 0;
+                    final serials = o['serials'] as List<String>;
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${o['item_name']} · ${ErpFormat.titleize(o['output_type'].toString())} (${o['unit_symbol']})',
+                                    style: const TextStyle(fontWeight: FontWeight.w600),
+                                  ),
+                                ),
+                                SizedBox(
+                                  width: 90,
+                                  child: TextFormField(
+                                    initialValue: o['qty_text']?.toString() ?? '0',
+                                    keyboardType: TextInputType.numberWithOptions(
+                                      decimal: allowDecimal,
+                                    ),
+                                    inputFormatters: [
+                                      allowDecimal
+                                          ? FilteringTextInputFormatter.allow(
+                                              RegExp(r'^\d*\.?\d{0,4}'))
+                                          : FilteringTextInputFormatter.digitsOnly,
+                                    ],
+                                    decoration: const InputDecoration(
+                                      labelText: 'Actual',
+                                      isDense: true,
+                                    ),
+                                    onChanged: (v) =>
+                                        setState(() => _outs[idx]['qty_text'] = v),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (isSerial) ...[
+                              const SizedBox(height: 8),
+                              OutlinedButton.icon(
+                                icon: const Icon(Icons.qr_code_2, size: 16),
+                                label: Text(
+                                    'Produced Serials (${serials.length}/$req)'),
+                                onPressed: () async {
+                                  final entered =
+                                      await showInwardSerialEntrySheet(
+                                    context,
+                                    itemName: o['item_name'].toString(),
+                                    quantity: qty,
+                                    initialSerials: serials,
+                                  );
+                                  if (entered != null && mounted) {
+                                    setState(
+                                        () => _outs[idx]['serials'] = entered);
+                                  }
+                                },
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+                  const SizedBox(height: 12),
+                  ElevatedButton(
+                    onPressed: _posting ? null : _submit,
+                    child: Text(_posting ? 'Posting…' : 'Post Production'),
+                  ),
+                ],
+              ),
+            ),
     );
   }
 }

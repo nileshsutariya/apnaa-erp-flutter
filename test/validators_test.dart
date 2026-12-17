@@ -126,5 +126,52 @@ void main() {
         isNull,
       );
     });
+
+    test('enforces unit allow_decimal on document lines', () {
+      final rejected = ErpValidators.validateDocumentLines(
+        const [
+          ErpLineInput(
+            itemId: 'item-1',
+            itemLabel: 'Widget',
+            unitId: 'u-pcs',
+            unitLabel: 'PCS',
+            unitAllowDecimal: false,
+            quantity: 1.5,
+            rate: 100,
+          ),
+        ],
+      );
+      expect(rejected, contains('does not allow decimal quantities'));
+
+      final acceptedWhole = ErpValidators.validateDocumentLines(
+        const [
+          ErpLineInput(
+            itemId: 'item-1',
+            itemLabel: 'Widget',
+            unitId: 'u-pcs',
+            unitLabel: 'PCS',
+            unitAllowDecimal: false,
+            quantity: 2.0,
+            rate: 100,
+          ),
+        ],
+      );
+      expect(acceptedWhole, isNull);
+
+      final acceptedDecimal = ErpValidators.validateDocumentLines(
+        const [
+          ErpLineInput(
+            itemId: 'item-2',
+            itemLabel: 'Sugar',
+            unitId: 'u-kg',
+            unitLabel: 'KG',
+            unitAllowDecimal: true,
+            quantity: 1.5,
+            rate: 45,
+          ),
+        ],
+      );
+      expect(acceptedDecimal, isNull);
+    });
   });
 }

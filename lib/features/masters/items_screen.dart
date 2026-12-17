@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/network/api_client.dart';
 import '../../core/utils/formatters.dart';
@@ -176,6 +177,7 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
   bool _allowNegative = false;
   String _baseUnitId = '';
   String _baseUnitLabel = '';
+  bool _baseUnitAllowDecimal = true;
   bool _saving = false;
 
   bool get _isEdit => widget.existing != null;
@@ -202,6 +204,9 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
       _allowNegative = e['allow_negative_stock'] == true;
       _baseUnitId = e['base_unit_id']?.toString() ?? '';
       _baseUnitLabel = e['base_unit']?['symbol']?.toString() ?? '';
+      if (e['base_unit'] is Map) {
+        _baseUnitAllowDecimal = e['base_unit']['allow_decimal'] == true;
+      }
     }
   }
 
@@ -231,6 +236,15 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
     );
     if (ruleErr != null) {
       showErpSnack(context, ruleErr, isError: true);
+      return;
+    }
+    final reorderQty = double.tryParse(_reorderCtrl.text) ?? 0;
+    if (!_baseUnitAllowDecimal && !ErpValidators.isWholeNumber(reorderQty)) {
+      showErpSnack(
+        context,
+        'Reorder level must be a whole number for the selected base unit.',
+        isError: true,
+      );
       return;
     }
 
@@ -325,6 +339,8 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
                             onSelected: (opt) => setState(() {
                               _baseUnitId = opt.id;
                               _baseUnitLabel = opt.label;
+                              _baseUnitAllowDecimal =
+                                  opt.raw['allow_decimal'] == true;
                             }),
                           ),
                         ),
@@ -452,9 +468,18 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
                       ),
                       const SizedBox(height: 10),
                       TextFormField(
+                        key: ValueKey('reorder-$_baseUnitId-$_baseUnitAllowDecimal'),
                         controller: _reorderCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true),
+                        keyboardType: TextInputType.numberWithOptions(
+                          decimal: _baseUnitAllowDecimal,
+                        ),
+                        inputFormatters: [
+                          _baseUnitAllowDecimal
+                              ? FilteringTextInputFormatter.allow(
+                                  RegExp(r'^\d*\.?\d{0,3}'),
+                                )
+                              : FilteringTextInputFormatter.digitsOnly,
+                        ],
                         decoration:
                             const InputDecoration(labelText: 'Reorder Level'),
                       ),

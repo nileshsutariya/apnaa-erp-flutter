@@ -812,8 +812,11 @@ class _PurchaseReturnFormScreenState
   String _partyLabel = '';
   String _godownId = '';
   String _godownLabel = '';
-  final List<LineDraft> _lines = [LineDraft()];
+  String _purchaseBillId = '';
+  String _purchaseBillLabel = '';
+  List<LineDraft> _lines = [LineDraft()];
   bool _saving = false;
+  bool _loadingBill = false;
 
   @override
   void initState() {
@@ -865,6 +868,7 @@ class _PurchaseReturnFormScreenState
         if (_seriesId.isNotEmpty) 'voucher_series_id': _seriesId,
         'doc_date': _docDate,
         'party_id': _partyId,
+        if (_purchaseBillId.isNotEmpty) 'purchase_bill_id': _purchaseBillId,
         'godown_id': _godownId,
         'return_reason': _reasonCtrl.text.trim(),
         'items': active
@@ -913,8 +917,112 @@ class _PurchaseReturnFormScreenState
                       onSelected: (opt) => setState(() {
                         _partyId = opt.id;
                         _partyLabel = opt.label;
+                        _purchaseBillId = '';
+                        _purchaseBillLabel = '';
                       }),
                     ),
+                    const SizedBox(height: 12),
+                    AsyncPickerField(
+                      label: 'Linked Purchase Bill (Optional)',
+                      valueId: _purchaseBillId,
+                      valueLabel: _purchaseBillLabel,
+                      fetchOptions: (q) => MasterPickers.purchaseBills(
+                        q,
+                        partyId: _partyId.isNotEmpty ? _partyId : null,
+                      ),
+                      onSelected: (opt) async {
+                        setState(() {
+                          _purchaseBillId = opt.id;
+                          _purchaseBillLabel = opt.label;
+                          _loadingBill = true;
+                        });
+                        try {
+                          final data = await ErpServices.get(
+                            '/purchase-returns/prefill-from-bill/${opt.id}',
+                          );
+                          if (!mounted) return;
+                          final pb = data['purchase_bill'] is Map
+                              ? data['purchase_bill'] as Map
+                              : const {};
+                          final items = data['items'] is List
+                              ? data['items'] as List
+                              : const [];
+                          setState(() {
+                            if (_partyId.isEmpty &&
+                                pb['party_id'] != null) {
+                              _partyId = pb['party_id'].toString();
+                              _partyLabel =
+                                  pb['party_label']?.toString() ??
+                                      pb['party_name']?.toString() ??
+                                      '';
+                            }
+                            if (pb['godown_id'] != null) {
+                              _godownId = pb['godown_id'].toString();
+                              _godownLabel =
+                                  pb['godown_label']?.toString() ??
+                                      pb['godown_name']?.toString() ??
+                                      _godownLabel;
+                            }
+                            if (items.isNotEmpty) {
+                              _lines = items.map((raw) {
+                                final i = raw as Map;
+                                return LineDraft(
+                                  purchaseBillItemId:
+                                      i['purchase_bill_item_id']?.toString(),
+                                  itemId: i['item_id']?.toString() ?? '',
+                                  itemLabel: i['item_label']?.toString() ??
+                                      i['item_name']?.toString() ??
+                                      '',
+                                  unitId: i['unit_id']?.toString() ?? '',
+                                  unitLabel: i['unit_label']?.toString() ?? '',
+                                  unitAllowDecimal:
+                                      i.containsKey('unit_allow_decimal')
+                                          ? i['unit_allow_decimal'] == true
+                                          : true,
+                                  quantityText:
+                                      (i['quantity'] ?? 1).toString(),
+                                  rateText: (i['rate'] ?? 0).toString(),
+                                  discountText:
+                                      (i['discount_percent'] ?? 0).toString(),
+                                  gstText: (i['gst_rate'] ?? 0).toString(),
+                                  batchNo: i['batch_no']?.toString() ?? '',
+                                  mfgDate: i['mfg_date']?.toString() ?? '',
+                                  expiryDate:
+                                      i['expiry_date']?.toString() ?? '',
+                                  serialNumbers: i['serial_numbers'] is List
+                                      ? (i['serial_numbers'] as List)
+                                          .map((e) => e.toString())
+                                          .toList()
+                                      : <String>[],
+                                  trackBatch: i['track_batch'] == true,
+                                  trackSerial: i['track_serial'] == true,
+                                  trackExpiry: i['track_expiry'] == true,
+                                  stockManagementType:
+                                      i['stock_management_type']?.toString() ??
+                                          'normal',
+                                  shelfLifeDays: i['shelf_life_days'] as int?,
+                                );
+                              }).toList();
+                            }
+                          });
+                          showErpSnack(context, 'Loaded items from bill.');
+                        } catch (e) {
+                          if (mounted) {
+                            showErpSnack(
+                              context,
+                              apiErrorMessage(e),
+                              isError: true,
+                            );
+                          }
+                        } finally {
+                          if (mounted) setState(() => _loadingBill = false);
+                        }
+                      },
+                    ),
+                    if (_loadingBill) ...[
+                      const SizedBox(height: 8),
+                      const LinearProgressIndicator(),
+                    ],
                     const SizedBox(height: 12),
                     AsyncPickerField(
                       label: 'Dispatch Godown *',

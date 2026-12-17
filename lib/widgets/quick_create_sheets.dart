@@ -551,6 +551,7 @@ class _QuickUnitSheet extends StatefulWidget {
 class _QuickUnitSheetState extends State<_QuickUnitSheet> {
   final _nameCtrl = TextEditingController();
   final _symbolCtrl = TextEditingController();
+  bool _allowDecimal = false;
   bool _saving = false;
 
   @override
@@ -580,7 +581,18 @@ class _QuickUnitSheetState extends State<_QuickUnitSheet> {
             controller: _symbolCtrl,
             decoration: const InputDecoration(labelText: 'Symbol (e.g. PCS) *'),
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 6),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Allow Decimal Quantities'),
+            subtitle: const Text(
+              'Enable for KG, LTR, MTR. Disable for PCS, BOX.',
+              style: TextStyle(fontSize: 12),
+            ),
+            value: _allowDecimal,
+            onChanged: (v) => setState(() => _allowDecimal = v),
+          ),
+          const SizedBox(height: 10),
           ElevatedButton(
             onPressed: _saving
                 ? null
@@ -595,6 +607,7 @@ class _QuickUnitSheetState extends State<_QuickUnitSheet> {
                       final created = await ErpServices.post('/units-of-measure', {
                         'name': _nameCtrl.text.trim(),
                         'symbol': _symbolCtrl.text.trim().toUpperCase(),
+                        'allow_decimal': _allowDecimal,
                       });
                       if (!context.mounted) return;
                       Navigator.pop(

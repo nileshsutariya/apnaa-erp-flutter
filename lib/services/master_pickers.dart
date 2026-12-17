@@ -147,4 +147,31 @@ class MasterPickers {
         )
         .toList();
   }
+
+  static Future<List<PickerOption>> purchaseBills(
+    String q, {
+    String? partyId,
+  }) async {
+    final rows = await ErpServices.list('/purchase-bills', params: {
+      if (q.trim().isNotEmpty) 'search': q.trim(),
+      if (partyId != null && partyId.isNotEmpty) 'party_id': partyId,
+      'per_page': 25,
+    });
+    return rows
+        .where((b) => b['status']?.toString() != 'cancelled')
+        .map(
+          (b) => PickerOption(
+            id: b['id'].toString(),
+            label: b['doc_no']?.toString() ?? '',
+            sublabel: [
+              if ((b['supplier_invoice_no']?.toString() ?? '').isNotEmpty)
+                'Inv ${b['supplier_invoice_no']}',
+              b['party']?['name']?.toString(),
+              b['doc_date']?.toString().split('T').first,
+            ].where((e) => e != null && e.isNotEmpty).join(' · '),
+            raw: b,
+          ),
+        )
+        .toList();
+  }
 }

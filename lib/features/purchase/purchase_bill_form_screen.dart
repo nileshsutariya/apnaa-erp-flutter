@@ -72,15 +72,30 @@ class _PurchaseBillFormScreenState
         final l = raw as Map;
         final item = l['item'] is Map ? l['item'] as Map : const {};
         final unit = l['unit'] is Map ? l['unit'] as Map : const {};
+        final hasSplitRates = l.containsKey('igst_rate') ||
+            l.containsKey('cgst_rate') ||
+            l.containsKey('sgst_rate');
+        final igstRate = ErpFormat.toDouble(l['igst_rate']);
+        final splitGst = igstRate > 0
+            ? igstRate
+            : ErpFormat.toDouble(l['cgst_rate']) + ErpFormat.toDouble(l['sgst_rate']);
+        final resolvedGst = l.containsKey('gst_rate') && l['gst_rate'] != null
+            ? l['gst_rate']
+            : (hasSplitRates ? splitGst : (item['gst_rate'] ?? 18));
         return LineDraft(
           itemId: l['item_id']?.toString() ?? '',
           itemLabel: item['name']?.toString() ?? l['item_name']?.toString() ?? '',
           unitId: l['unit_id']?.toString() ?? '',
-          unitLabel: unit['symbol']?.toString() ?? '',
+          unitLabel: unit['symbol']?.toString() ?? l['unit_label']?.toString() ?? '',
+          unitAllowDecimal: unit.containsKey('allow_decimal')
+              ? unit['allow_decimal'] == true
+              : (l.containsKey('unit_allow_decimal')
+                  ? l['unit_allow_decimal'] == true
+                  : true),
           quantityText: (l['quantity'] ?? 1).toString(),
           rateText: (l['rate'] ?? 0).toString(),
           discountText: (l['discount_percent'] ?? 0).toString(),
-          gstText: (l['gst_rate'] ?? 18).toString(),
+          gstText: resolvedGst.toString(),
           batchNo: l['batch_no']?.toString() ?? '',
           mfgDate: l['mfg_date']?.toString().split('T').first ?? '',
           expiryDate: l['expiry_date']?.toString().split('T').first ?? '',

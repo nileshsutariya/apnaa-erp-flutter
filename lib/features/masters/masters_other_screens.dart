@@ -53,11 +53,12 @@ class MastersHubScreen extends ConsumerWidget {
         (
           title: 'Units of Measure',
           icon: Icons.straighten_outlined,
-          page: const SimpleMasterListScreen(
+          page: SimpleMasterListScreen(
             title: 'Units of Measure',
             endpoint: '/units-of-measure',
             subtitleField: 'symbol',
-            canCreate: true,
+            canCreate: auth.can('unit.create'),
+            canEdit: auth.can('unit.edit'),
           ),
         ),
       if (auth.can('item_category.view'))
@@ -125,6 +126,7 @@ class SimpleMasterListScreen extends StatefulWidget {
   final String endpoint;
   final String subtitleField;
   final bool canCreate;
+  final bool canEdit;
 
   const SimpleMasterListScreen({
     super.key,
@@ -132,6 +134,7 @@ class SimpleMasterListScreen extends StatefulWidget {
     required this.endpoint,
     required this.subtitleField,
     this.canCreate = false,
+    this.canEdit = false,
   });
 
   @override
@@ -160,48 +163,80 @@ class _SimpleMasterListScreenState extends State<SimpleMasterListScreen> {
     }
   }
 
-  Future<void> _createSimple() async {
-    final nameCtrl = TextEditingController();
-    final extraCtrl = TextEditingController();
+  Future<void> _openFormDialog({Map<String, dynamic>? existing}) async {
+    final nameCtrl = TextEditingController(text: existing?['name']?.toString() ?? '');
+    final extraCtrl = TextEditingController(
+      text: existing?[widget.subtitleField]?.toString() ?? '',
+    );
     final isUnit = widget.endpoint == '/units-of-measure';
+    var allowDecimal = existing?['allow_decimal'] == true;
+    final isEdit = existing != null;
+
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('New ${widget.title}'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nameCtrl,
-              decoration: const InputDecoration(labelText: 'Name *'),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: extraCtrl,
-              decoration: InputDecoration(
-                  labelText: isUnit ? 'Symbol (e.g. PCS) *' : 'Code / Notes'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('${isEdit ? 'Edit' : 'New'} ${widget.title}'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(labelText: 'Name *'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: extraCtrl,
+                decoration: InputDecoration(
+                    labelText: isUnit ? 'Symbol (e.g. PCS) *' : 'Code / Notes'),
+              ),
+              if (isUnit) ...[
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Allow Decimal Quantities'),
+                  subtitle: const Text(
+                    'Enable for KG, LTR, MTR. Disable for PCS, BOX.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  value: allowDecimal,
+                  onChanged: (v) => setDialogState(() => allowDecimal = v),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel')),
+            ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Save'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel')),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Save'),
-          ),
-        ],
       ),
     );
     if (ok != true || nameCtrl.text.trim().isEmpty) return;
+    if (isUnit && extraCtrl.text.trim().isEmpty) {
+      if (mounted) {
+        showErpSnack(context, 'Unit symbol is required.', isError: true);
+      }
+      return;
+    }
     try {
-      await ErpServices.post(widget.endpoint, {
+      final payload = {
         'name': nameCtrl.text.trim(),
         if (isUnit) 'symbol': extraCtrl.text.trim().toUpperCase(),
+        if (isUnit) 'allow_decimal': allowDecimal,
         if (!isUnit && extraCtrl.text.trim().isNotEmpty)
           widget.subtitleField: extraCtrl.text.trim(),
-      });
+      };
+      if (isEdit) {
+        await ErpServices.put('${widget.endpoint}/${existing['id']}', payload);
+      } else {
+        await ErpServices.post(widget.endpoint, payload);
+      }
       _load();
     } catch (e) {
       if (mounted) showErpSnack(context, apiErrorMessage(e), isError: true);
@@ -210,11 +245,12 @@ class _SimpleMasterListScreenState extends State<SimpleMasterListScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isUnit = widget.endpoint == '/units-of-measure';
     return Scaffold(
       appBar: AppBar(title: Text(widget.title)),
       floatingActionButton: widget.canCreate
           ? FloatingActionButton(
-              onPressed: _createSimple,
+              onPressed: () => _openFormDialog(),
               child: const Icon(Icons.add),
             )
           : null,
@@ -234,14 +270,27 @@ class _SimpleMasterListScreenState extends State<SimpleMasterListScreen> {
                     itemBuilder: (_, i) {
                       final r = _rows[i];
                       final sub = r[widget.subtitleField]?.toString();
+                      final subText = isUnit
+                          ? '${sub ?? ''}${r['allow_decimal'] == true ? ' · Decimals Allowed' : ' · Whole Only'}'
+                          : (sub != null && sub.isNotEmpty
+                              ? ErpFormat.titleize(sub)
+                              : null);
                       return Card(
                         child: ListTile(
                           title: Text(r['name']?.toString() ?? '—',
                               style:
                                   const TextStyle(fontWeight: FontWeight.w600)),
-                          subtitle: sub != null && sub.isNotEmpty
-                              ? Text(ErpFormat.titleize(sub),
-                                  style: const TextStyle(fontSize: 12))
+                          subtitle: subText != null && subText.isNotEmpty
+                              ? Text(subText, style: const TextStyle(fontSize: 12))
+                              : null,
+                          trailing: widget.canEdit
+                              ? IconButton(
+                                  icon: const Icon(Icons.edit_outlined, size: 20),
+                                  onPressed: () => _openFormDialog(existing: r),
+                                )
+                              : null,
+                          onTap: widget.canEdit
+                              ? () => _openFormDialog(existing: r)
                               : null,
                         ),
                       );

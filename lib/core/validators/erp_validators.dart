@@ -21,6 +21,8 @@ class ErpLineInput {
   final String? itemId;
   final String? itemLabel;
   final String? unitId;
+  final String? unitLabel;
+  final bool unitAllowDecimal;
   final double quantity;
   final double rate;
   final double discountPercent;
@@ -41,6 +43,8 @@ class ErpLineInput {
     this.itemId,
     this.itemLabel,
     this.unitId,
+    this.unitLabel,
+    this.unitAllowDecimal = true,
     this.quantity = 0,
     this.rate = 0,
     this.discountPercent = 0,
@@ -190,6 +194,9 @@ class ErpValidators {
     return null;
   }
 
+  static bool isWholeNumber(double value) =>
+      value.isFinite && (value - value.round()).abs() <= 0.00001;
+
   /// Mirrors validateOrderLines + ValidatesBatchTrackedItems + StoreDeliveryChallanRequest.
   static String? validateDocumentLines(
     List<ErpLineInput> lines, {
@@ -217,6 +224,12 @@ class ErpValidators {
       }
       if (!l.quantity.isFinite || l.quantity <= 0) {
         return 'Line $rowNum: quantity must be greater than zero.';
+      }
+      if (!l.unitAllowDecimal && !isWholeNumber(l.quantity)) {
+        final unitTxt = (l.unitLabel != null && l.unitLabel!.isNotEmpty)
+            ? ' (${l.unitLabel})'
+            : '';
+        return 'Line $rowNum: unit$unitTxt does not allow decimal quantities. Enter a whole number.';
       }
       if (requireRate && (!l.rate.isFinite || l.rate < 0)) {
         return 'Line $rowNum: rate cannot be negative.';
