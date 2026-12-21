@@ -127,6 +127,7 @@ class LineItemsEditor extends StatefulWidget {
   final bool showRateAndTax;
   final bool showBatchAndSerial;
   final bool isPurchase;
+  final bool disableGst;
 
   const LineItemsEditor({
     super.key,
@@ -139,6 +140,7 @@ class LineItemsEditor extends StatefulWidget {
     this.showRateAndTax = true,
     this.showBatchAndSerial = true,
     this.isPurchase = false,
+    this.disableGst = false,
   });
 
   @override
@@ -513,27 +515,29 @@ class _LineItemsEditorState extends State<LineItemsEditor> {
                       },
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    flex: 2,
-                    child: TextFormField(
-                      key: ValueKey('gst-$idx-${line.itemId}'),
-                      initialValue: line.gstText,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(labelText: 'GST %'),
-                      onChanged: (v) {
-                        line.gstText = v;
-                        widget.onChanged();
-                      },
+                  if (!widget.disableGst) ...[
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: TextFormField(
+                        key: ValueKey('gst-$idx-${line.itemId}'),
+                        initialValue: line.gstText,
+                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                        decoration: const InputDecoration(labelText: 'GST %'),
+                        onChanged: (v) {
+                          line.gstText = v;
+                          widget.onChanged();
+                        },
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
               const SizedBox(height: 8),
               Align(
                 alignment: Alignment.centerRight,
                 child: Text(
-                  'Line Total: ${ErpFormat.currency(line.totalAmount)}',
+                  'Line Total: ${ErpFormat.currency(widget.disableGst ? line.taxableAmount : line.totalAmount)}',
                   style: const TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w700,

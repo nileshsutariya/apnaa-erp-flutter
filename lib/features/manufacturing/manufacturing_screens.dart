@@ -149,9 +149,14 @@ class _ManufacturingListScreenState extends State<_ManufacturingListScreen> {
                       final status = r['status']?.toString() ?? 'active';
                       return Card(
                         child: ListTile(
-                          onTap: widget.endpoint == '/production-vouchers'
-                              ? () => _showProductionDetail(r['id'].toString())
-                              : null,
+                          onTap: () {
+                            if (widget.endpoint == '/production-vouchers') {
+                              _showProductionDetail(r['id'].toString());
+                            } else if (widget.endpoint == '/job-work-orders' ||
+                                widget.endpoint == '/job-work-receipts') {
+                              _showJobWorkDetail(r['id'].toString());
+                            }
+                          },
                           title: Text(title,
                               style: const TextStyle(fontWeight: FontWeight.w700)),
                           subtitle: Text(
@@ -181,6 +186,27 @@ class _ManufacturingListScreenState extends State<_ManufacturingListScreen> {
                                       if (posted == true) _load();
                                       return;
                                     }
+                                    if (widget.endpoint == '/job-work-orders' ||
+                                        widget.endpoint == '/job-work-receipts') {
+                                      final posted = await showModalBottomSheet<bool>(
+                                        context: context,
+                                        isScrollControlled: true,
+                                        useSafeArea: true,
+                                        shape: const RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.vertical(
+                                              top: Radius.circular(20)),
+                                        ),
+                                        builder: (_) => _PostJobWorkSheet(
+                                          endpoint: widget.endpoint,
+                                          id: r['id'].toString(),
+                                          docNo: title,
+                                          isReceipt: widget.endpoint ==
+                                              '/job-work-receipts',
+                                        ),
+                                      );
+                                      if (posted == true) _load();
+                                      return;
+                                    }
                                     try {
                                       await ErpServices.post(
                                           '${widget.endpoint}/${r['id']}/post');
@@ -204,6 +230,74 @@ class _ManufacturingListScreenState extends State<_ManufacturingListScreen> {
                   ),
                 ),
     );
+  }
+
+  Future<void> _showJobWorkDetail(String id) async {
+    try {
+      final doc = await ErpServices.get('${widget.endpoint}/$id');
+      if (!mounted) return;
+      final items = (doc['items'] as List?) ?? const [];
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        builder: (ctx) => Padding(
+          padding: const EdgeInsets.all(16),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        doc['doc_no']?.toString() ?? 'Job Work',
+                        style: const TextStyle(
+                            fontSize: 17, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    StatusBadge(status: doc['status']?.toString() ?? 'draft'),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                for (final raw in items) ...[
+                  Text(
+                    '${raw['item']?['name'] ?? 'Item'} — ${raw['quantity'] ?? 0} ${raw['unit']?['symbol'] ?? ''}',
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  if (raw['serial_numbers'] is List &&
+                      (raw['serial_numbers'] as List).isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4, bottom: 8),
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: (raw['serial_numbers'] as List)
+                            .map((s) => Chip(
+                                  label: Text(s.toString(),
+                                      style: const TextStyle(
+                                          fontFamily: 'monospace',
+                                          fontSize: 11)),
+                                  visualDensity: VisualDensity.compact,
+                                ))
+                            .toList(),
+                      ),
+                    )
+                  else
+                    const SizedBox(height: 8),
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) showErpSnack(context, apiErrorMessage(e), isError: true);
+    }
   }
 
   Future<void> _showProductionDetail(String id) async {
@@ -320,6 +414,207 @@ class _ManufacturingListScreenState extends State<_ManufacturingListScreen> {
     } catch (e) {
       if (mounted) showErpSnack(context, apiErrorMessage(e), isError: true);
     }
+  }
+}
+
+class _PostJobWorkSheet extends StatefulWidget {
+  final String endpoint;
+  final String id;
+  final String docNo;
+  final bool isReceipt;
+
+  const _PostJobWorkSheet({
+    required this.endpoint,
+    required this.id,
+    required this.docNo,
+    required this.isReceipt,
+  });
+
+  @override
+  State<_PostJobWorkSheet> createState() => _PostJobWorkSheetState();
+}
+
+class _PostJobWorkSheetState extends State<_PostJobWorkSheet> {
+  bool _loading = true;
+  bool _posting = false;
+  Map<String, dynamic> _doc = const {};
+  List<Map<String, dynamic>> _items = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final doc = await ErpServices.get('${widget.endpoint}/${widget.id}');
+      if (!mounted) return;
+      final list = ((doc['items'] as List?) ?? const []).map((raw) {
+        final it = raw as Map;
+        final item = it['item'] is Map ? it['item'] as Map : const {};
+        final serials = it['serial_numbers'] is List
+            ? (it['serial_numbers'] as List).map((e) => e.toString()).toList()
+            : <String>[];
+        return <String, dynamic>{
+          'id': it['id']?.toString() ?? '',
+          'item_id': it['item_id']?.toString() ?? '',
+          'item_name': item['name']?.toString() ?? 'Item',
+          'quantity': ErpFormat.toDouble(it['quantity']),
+          'track_serial': item['track_serial'] == true ||
+              item['stock_management_type'] == 'serial',
+          'serials': serials,
+        };
+      }).toList();
+      setState(() {
+        _doc = doc;
+        _items = list;
+        _loading = false;
+      });
+    } catch (e) {
+      if (mounted) {
+        showErpSnack(context, apiErrorMessage(e), isError: true);
+        Navigator.pop(context, false);
+      }
+    }
+  }
+
+  Future<void> _post() async {
+    for (final it in _items) {
+      if (it['track_serial'] == true) {
+        final req = (it['quantity'] as double).round();
+        final serials = it['serials'] as List<String>;
+        if (serials.length != req) {
+          showErpSnack(
+            context,
+            '${it['item_name']} requires $req serial(s); have ${serials.length}.',
+            isError: true,
+          );
+          return;
+        }
+      }
+    }
+
+    setState(() => _posting = true);
+    try {
+      await ErpServices.post('${widget.endpoint}/${widget.id}/post', {
+        'items': _items
+            .map((it) => {
+                  'id': it['id'],
+                  'serial_numbers': it['serials'],
+                })
+            .toList(),
+      });
+      if (mounted) {
+        showErpSnack(
+          context,
+          widget.isReceipt
+              ? 'Job Work Receipt posted — stock IN updated.'
+              : 'Job Work Order posted — stock OUT updated.',
+        );
+        Navigator.pop(context, true);
+      }
+    } catch (e) {
+      if (mounted) showErpSnack(context, apiErrorMessage(e), isError: true);
+    } finally {
+      if (mounted) setState(() => _posting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        16,
+        16,
+        16,
+        MediaQuery.of(context).viewInsets.bottom + 16,
+      ),
+      child: _loading
+          ? const SizedBox(
+              height: 160,
+              child: Center(child: CircularProgressIndicator()),
+            )
+          : SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    '${widget.isReceipt ? 'Post Receipt (Stock IN)' : 'Post Order (Stock OUT)'} — ${widget.docNo}',
+                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 12),
+                  ..._items.asMap().entries.map((entry) {
+                    final idx = entry.key;
+                    final it = entry.value;
+                    final isSerial = it['track_serial'] == true;
+                    final qty = it['quantity'] as double;
+                    final req = qty.round();
+                    final serials = it['serials'] as List<String>;
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${it['item_name']} — Qty: ${ErpFormat.number(qty)}',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                            if (isSerial) ...[
+                              const SizedBox(height: 8),
+                              OutlinedButton.icon(
+                                icon: const Icon(Icons.qr_code, size: 16),
+                                label: Text(
+                                  widget.isReceipt
+                                      ? 'Receive Serials (${serials.length}/$req)'
+                                      : 'Select Serials (${serials.length}/$req)',
+                                ),
+                                onPressed: () async {
+                                  final picked = widget.isReceipt
+                                      ? await showInwardSerialEntrySheet(
+                                          context,
+                                          itemName: it['item_name'].toString(),
+                                          quantity: qty,
+                                          initialSerials: serials,
+                                        )
+                                      : await showOutwardSerialSelectorSheet(
+                                          context,
+                                          itemId: it['item_id'].toString(),
+                                          itemName: it['item_name'].toString(),
+                                          godownId: _doc['godown_id']
+                                                  ?.toString() ??
+                                              _doc['source_godown_id']
+                                                  ?.toString() ??
+                                              '',
+                                          quantity: qty,
+                                          initialSelected: serials,
+                                        );
+                                  if (picked != null && mounted) {
+                                    setState(() =>
+                                        _items[idx]['serials'] = picked);
+                                  }
+                                },
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+                  const SizedBox(height: 10),
+                  ElevatedButton(
+                    onPressed: _posting ? null : _post,
+                    child: Text(_posting ? 'Posting…' : 'Confirm & Post'),
+                  ),
+                ],
+              ),
+            ),
+    );
   }
 }
 
@@ -454,7 +749,7 @@ class _PostProductionSheetState extends State<_PostProductionSheet> {
         totalSum += q;
         if (o['output_type'] == 'good_product') goodSum += q;
       }
-      await ErpServices.post('/production-vouchers/${widget.voucherId}/post', data: {
+      await ErpServices.post('/production-vouchers/${widget.voucherId}/post', {
         'actual_output_quantity': goodSum > 0
             ? goodSum
             : (totalSum > 0 ? totalSum : _voucher['planned_output_quantity'] ?? 1),

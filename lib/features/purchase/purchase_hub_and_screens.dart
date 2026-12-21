@@ -13,6 +13,7 @@ import '../../widgets/line_items_editor.dart';
 import '../../widgets/quick_create_sheets.dart';
 import '../../widgets/ui_kit.dart';
 import 'purchase_bill_form_screen.dart';
+import 'purchase_challans_screen.dart';
 
 class PurchaseHubScreen extends ConsumerWidget {
   const PurchaseHubScreen({super.key});
@@ -38,6 +39,15 @@ class PurchaseHubScreen extends ConsumerWidget {
           color: AppColors.indigo600,
           bg: AppColors.indigo50,
           page: const PurchaseOrdersScreen(),
+        ),
+      if (auth.can('purchase_challan.view'))
+        (
+          title: 'Purchase Challans (Stock IN)',
+          subtitle: 'Receive inward stock & serials before billing',
+          icon: Icons.move_to_inbox_outlined,
+          color: AppColors.emerald600,
+          bg: AppColors.emerald50,
+          page: const PurchaseChallansScreen(),
         ),
       if (auth.can('purchase_return.view'))
         (

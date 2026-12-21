@@ -44,6 +44,33 @@ class _PurchaseBillFormScreenState
 
   bool get _isEdit => widget.existing != null;
 
+  Map<String, dynamic>? get _selectedSeries {
+    for (final s in _seriesList) {
+      if (s['id']?.toString() == _seriesId) return s;
+    }
+    return null;
+  }
+
+  bool get _isGstEnabled {
+    final dualEnabled = ref.read(authProvider).dualGstModeEnabled;
+    if (!dualEnabled) return true;
+    final s = _selectedSeries;
+    if (s != null) return s['is_gst'] != false;
+    return widget.existing?['is_gst'] != false;
+  }
+
+  bool get _includeInGstReports {
+    final dualEnabled = ref.read(authProvider).dualGstModeEnabled;
+    if (!dualEnabled) return true;
+    final s = _selectedSeries;
+    if (s != null) {
+      return s.containsKey('include_in_gst_reports')
+          ? s['include_in_gst_reports'] != false
+          : _isGstEnabled;
+    }
+    return _isGstEnabled;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -182,12 +209,18 @@ class _PurchaseBillFormScreenState
         'supplier_invoice_no': _supInvNoCtrl.text.trim(),
         'supplier_invoice_date': _supInvDate,
         'place_of_supply_state_code': _posStateCode,
-        'is_reverse_charge': _isReverseCharge,
+        'is_gst': _isGstEnabled,
+        'include_in_gst_reports': _includeInGstReports,
+        'is_reverse_charge': _isGstEnabled ? _isReverseCharge : false,
         'financial_year_id': auth.activeFinancialYearId,
         'notes': _notesCtrl.text.trim().isEmpty ? null : _notesCtrl.text.trim(),
         'auto_post': autoPost,
         'items': active
-            .map((l) => l.toPayload(godownId: _godownId, includePricing: true))
+            .map((l) {
+              final p = l.toPayload(godownId: _godownId, includePricing: true);
+              if (!_isGstEnabled) p['gst_rate'] = 0;
+              return p;
+            })
             .toList(),
       };
 
@@ -220,7 +253,8 @@ class _PurchaseBillFormScreenState
   @override
   Widget build(BuildContext context) {
     final fy = ref.watch(authProvider).activeFinancialYear;
-    final grandTotal = _lines.fold(0.0, (s, l) => s + l.totalAmount);
+    final grandTotal = _lines.fold(
+        0.0, (s, l) => s + (_isGstEnabled ? l.totalAmount : l.taxableAmount));
 
     return Scaffold(
       appBar: AppBar(
@@ -242,10 +276,16 @@ class _PurchaseBillFormScreenState
                           : null,
                       decoration: const InputDecoration(labelText: 'Voucher Series'),
                       items: _seriesList
-                          .map((s) => DropdownMenuItem(
-                                value: s['id'].toString(),
-                                child: Text('${s['name']} (${s['prefix']})'),
-                              ))
+                          .map((s) {
+                            final dual = ref.read(authProvider).dualGstModeEnabled;
+                            final tag = dual
+                                ? (s['is_gst'] == false ? ' [Non-GST]' : ' [GST]')
+                                : '';
+                            return DropdownMenuItem(
+                              value: s['id'].toString(),
+                              child: Text('${s['name']} (${s['prefix']})$tag'),
+                            );
+                          })
                           .toList(),
                       onChanged: (v) => setState(() => _seriesId = v ?? ''),
                     ),
@@ -342,6 +382,7 @@ class _PurchaseBillFormScreenState
               isPurchase: true,
               defaultGodownId: _godownId,
               defaultGodownLabel: _godownLabel,
+              disableGst: !_isGstEnabled,
               onChanged: () => setState(() {}),
             ),
             const SizedBox(height: 12),

@@ -18,6 +18,10 @@ class A4PdfBuilder {
     final companyName = company?['name']?.toString() ?? 'Apnaa ERP';
     final companyGstin = company?['gstin']?.toString() ?? '';
     final companyAddr = company?['address']?.toString() ?? '';
+    final isNonGst = doc['is_gst'] == false;
+    final displayTitle = (isNonGst && title.toLowerCase().contains('invoice'))
+        ? 'BILL OF SUPPLY'
+        : title.toUpperCase();
 
     pdf.addPage(
       pw.MultiPage(
@@ -45,7 +49,7 @@ class A4PdfBuilder {
                 crossAxisAlignment: pw.CrossAxisAlignment.end,
                 children: [
                   pw.Text(
-                    title.toUpperCase(),
+                    displayTitle,
                     style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold),
                   ),
                   pw.Text(
@@ -79,7 +83,9 @@ class A4PdfBuilder {
             cellStyle: const pw.TextStyle(fontSize: 8.5),
             headerDecoration: const pw.BoxDecoration(color: PdfColors.grey200),
             headers: showTotals
-                ? ['#', 'Item', 'Qty', 'Rate', 'GST %', 'Amount']
+                ? (isNonGst
+                    ? ['#', 'Item', 'Qty', 'Rate', 'Amount']
+                    : ['#', 'Item', 'Qty', 'Rate', 'GST %', 'Amount'])
                 : ['#', 'Item', 'Qty', 'Batch / Serials'],
             data: List.generate(items.length, (i) {
               final line = items[i] as Map;
@@ -98,14 +104,22 @@ class A4PdfBuilder {
 
               if (showTotals) {
                 final itemDesc = trackInfo.isNotEmpty ? '$name\n$trackInfo' : name;
-                return [
-                  '${i + 1}',
-                  itemDesc,
-                  qty,
-                  ErpFormat.number(ErpFormat.toDouble(line['rate'])),
-                  '${line['gst_rate'] ?? 0}%',
-                  ErpFormat.number(ErpFormat.toDouble(line['total_amount'] ?? line['line_total'])),
-                ];
+                return isNonGst
+                    ? [
+                        '${i + 1}',
+                        itemDesc,
+                        qty,
+                        ErpFormat.number(ErpFormat.toDouble(line['rate'])),
+                        ErpFormat.number(ErpFormat.toDouble(line['total_amount'] ?? line['line_total'])),
+                      ]
+                    : [
+                        '${i + 1}',
+                        itemDesc,
+                        qty,
+                        ErpFormat.number(ErpFormat.toDouble(line['rate'])),
+                        '${line['gst_rate'] ?? 0}%',
+                        ErpFormat.number(ErpFormat.toDouble(line['total_amount'] ?? line['line_total'])),
+                      ];
               }
               return ['${i + 1}', name, qty, trackInfo.isEmpty ? '—' : trackInfo];
             }),

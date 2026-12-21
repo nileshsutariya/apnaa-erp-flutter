@@ -10,6 +10,7 @@ import '../../services/master_pickers.dart';
 import '../../widgets/async_picker_field.dart';
 import '../../widgets/ui_kit.dart';
 import 'cash_bank_vouchers_screen.dart';
+import 'expenses_screen.dart';
 
 class FinanceHubScreen extends ConsumerWidget {
   const FinanceHubScreen({super.key});
@@ -26,6 +27,15 @@ class FinanceHubScreen extends ConsumerWidget {
           color: AppColors.primary,
           bg: AppColors.primarySoft,
           page: const CashBankVouchersScreen(),
+        ),
+      if (auth.can('expense.view'))
+        (
+          title: 'Expenses',
+          subtitle: 'Direct & indirect expenses, categories, GST & receipts',
+          icon: Icons.receipt_long_outlined,
+          color: AppColors.rose600,
+          bg: AppColors.rose50,
+          page: const ExpensesScreen(),
         ),
       if (auth.can('journal_voucher.view'))
         (

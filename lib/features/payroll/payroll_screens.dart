@@ -58,14 +58,14 @@ class PayrollHubScreen extends ConsumerWidget {
   }
 }
 
-class EmployeesScreen extends StatefulWidget {
+class EmployeesScreen extends ConsumerStatefulWidget {
   const EmployeesScreen({super.key});
 
   @override
-  State<EmployeesScreen> createState() => _EmployeesScreenState();
+  ConsumerState<EmployeesScreen> createState() => _EmployeesScreenState();
 }
 
-class _EmployeesScreenState extends State<EmployeesScreen> {
+class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
   List<Map<String, dynamic>> _rows = const [];
   bool _loading = true;
 
@@ -78,7 +78,10 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     try {
-      final rows = await ErpServices.list('/employees');
+      final fyId = ref.read(authProvider).activeFinancialYearId;
+      final rows = await ErpServices.list('/employees', params: {
+        if (fyId != null && fyId.isNotEmpty) 'financial_year_id': fyId,
+      });
       if (mounted) setState(() => _rows = rows);
     } catch (e) {
       if (mounted) showErpSnack(context, apiErrorMessage(e), isError: true);
@@ -125,14 +128,14 @@ class _EmployeesScreenState extends State<EmployeesScreen> {
   }
 }
 
-class PayrollRunsScreen extends StatefulWidget {
+class PayrollRunsScreen extends ConsumerStatefulWidget {
   const PayrollRunsScreen({super.key});
 
   @override
-  State<PayrollRunsScreen> createState() => _PayrollRunsScreenState();
+  ConsumerState<PayrollRunsScreen> createState() => _PayrollRunsScreenState();
 }
 
-class _PayrollRunsScreenState extends State<PayrollRunsScreen> {
+class _PayrollRunsScreenState extends ConsumerState<PayrollRunsScreen> {
   List<Map<String, dynamic>> _rows = const [];
   bool _loading = true;
 
@@ -154,10 +157,200 @@ class _PayrollRunsScreenState extends State<PayrollRunsScreen> {
     }
   }
 
+  Future<void> _openCreateSelectiveRun() async {
+    final now = DateTime.now();
+    var month = now.month;
+    var year = now.year;
+    List<Map<String, dynamic>> eligible = const [];
+    final selected = <String>{};
+    var loadingEmp = false;
+    var saving = false;
+
+    Future<void> loadEligible(StateSetter setSheet) async {
+      setSheet(() => loadingEmp = true);
+      try {
+        final raw = await ErpServices.report('/payroll-runs/eligible-employees', params: {
+          'period_month': month,
+          'period_year': year,
+        });
+        final list = ApiClient.extractList(raw)
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        eligible = list;
+        selected
+          ..clear()
+          ..addAll(
+            list
+                .where((e) => e['already_processed'] != true)
+                .map((e) => e['id'].toString()),
+          );
+      } catch (e) {
+        if (mounted) showErpSnack(context, apiErrorMessage(e), isError: true);
+      } finally {
+        setSheet(() => loadingEmp = false);
+      }
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          if (eligible.isEmpty && !loadingEmp) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (eligible.isEmpty && !loadingEmp) loadEligible(setSheet);
+            });
+          }
+          return Padding(
+            padding: const EdgeInsets.all(16),
+            child: SizedBox(
+              height: MediaQuery.of(ctx).size.height * 0.72,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text('New Selective Payroll Run',
+                      style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<int>(
+                          value: month,
+                          decoration: const InputDecoration(
+                              labelText: 'Month', isDense: true),
+                          items: List.generate(
+                            12,
+                            (i) => DropdownMenuItem(
+                              value: i + 1,
+                              child: Text('Month ${i + 1}'),
+                            ),
+                          ),
+                          onChanged: (v) {
+                            if (v == null) return;
+                            setSheet(() => month = v);
+                            loadEligible(setSheet);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: DropdownButtonFormField<int>(
+                          value: year,
+                          decoration: const InputDecoration(
+                              labelText: 'Year', isDense: true),
+                          items: [now.year - 1, now.year, now.year + 1]
+                              .map((y) => DropdownMenuItem(
+                                    value: y,
+                                    child: Text('$y'),
+                                  ))
+                              .toList(),
+                          onChanged: (v) {
+                            if (v == null) return;
+                            setSheet(() => year = v);
+                            loadEligible(setSheet);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: loadingEmp
+                        ? const Center(child: CircularProgressIndicator())
+                        : eligible.isEmpty
+                            ? const Center(
+                                child: Text('No eligible employees for this period.'))
+                            : ListView(
+                                children: eligible.map((emp) {
+                                  final eid = emp['id'].toString();
+                                  final already = emp['already_processed'] == true;
+                                  return CheckboxListTile(
+                                    value: selected.contains(eid),
+                                    onChanged: already
+                                        ? null
+                                        : (checked) => setSheet(() {
+                                              if (checked == true) {
+                                                selected.add(eid);
+                                              } else {
+                                                selected.remove(eid);
+                                              }
+                                            }),
+                                    title: Text(emp['name']?.toString() ?? ''),
+                                    subtitle: Text(
+                                      already
+                                          ? 'Already processed in another run'
+                                          : (emp['designation']?.toString() ?? 'Staff'),
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: already
+                                            ? AppColors.amber700
+                                            : AppColors.ink500,
+                                      ),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                  ),
+                  ElevatedButton(
+                    onPressed: saving || selected.isEmpty
+                        ? null
+                        : () async {
+                            setSheet(() => saving = true);
+                            try {
+                              await ErpServices.post('/payroll-runs', {
+                                'period_month': month,
+                                'period_year': year,
+                                'employee_ids': selected.toList(),
+                              });
+                              if (ctx.mounted) Navigator.pop(ctx);
+                              _load();
+                              if (mounted) {
+                                showErpSnack(
+                                  context,
+                                  'Payroll run created for ${selected.length} employee(s).',
+                                );
+                              }
+                            } catch (e) {
+                              if (mounted) {
+                                showErpSnack(context, apiErrorMessage(e),
+                                    isError: true);
+                              }
+                            } finally {
+                              setSheet(() => saving = false);
+                            }
+                          },
+                    child: Text(
+                      saving
+                          ? 'Creating…'
+                          : 'Create Run (${selected.length} selected)',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final auth = ref.watch(authProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('Payroll Runs')),
+      floatingActionButton: auth.can('payroll.create')
+          ? FloatingActionButton.extended(
+              onPressed: _openCreateSelectiveRun,
+              icon: const Icon(Icons.add),
+              label: const Text('New Run'),
+            )
+          : null,
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _rows.isEmpty
