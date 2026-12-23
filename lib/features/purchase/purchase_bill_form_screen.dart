@@ -237,6 +237,7 @@ class _PurchaseBillFormScreenState
                 child: Column(
                   children: [
                     DropdownButtonFormField<String>(
+                      isExpanded: true,
                       value: _seriesList.any((s) => s['id'].toString() == _seriesId)
                           ? _seriesId
                           : null,
@@ -244,7 +245,10 @@ class _PurchaseBillFormScreenState
                       items: _seriesList
                           .map((s) => DropdownMenuItem(
                                 value: s['id'].toString(),
-                                child: Text('${s['name']} (${s['prefix']})'),
+                                child: Text(
+                                  '${s['name']} (${s['prefix']})',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ))
                           .toList(),
                       onChanged: (v) => setState(() => _seriesId = v ?? ''),
@@ -275,6 +279,7 @@ class _PurchaseBillFormScreenState
                     ),
                     const SizedBox(height: 12),
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
                           child: TextFormField(
@@ -311,12 +316,20 @@ class _PurchaseBillFormScreenState
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
-                      value: _posStateCode,
+                      isExpanded: true,
+                      value: kIndianStateCodes.contains(_posStateCode)
+                          ? _posStateCode
+                          : null,
                       decoration:
                           const InputDecoration(labelText: 'Place of Supply *'),
                       items: kIndianStates
                           .map((s) => DropdownMenuItem(
-                              value: s.code, child: Text(s.label)))
+                                value: s.code,
+                                child: Text(
+                                  s.label,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ))
                           .toList(),
                       onChanged: (v) => setState(() => _posStateCode = v ?? '24'),
                     ),
@@ -351,8 +364,14 @@ class _PurchaseBillFormScreenState
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('Estimated Total',
-                        style: TextStyle(fontWeight: FontWeight.w700)),
+                    const Flexible(
+                      child: Text(
+                        'Estimated Total',
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
                     Text(
                       ErpFormat.currency(grandTotal),
                       style: const TextStyle(

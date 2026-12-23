@@ -80,18 +80,21 @@ class _ReportsHubScreenState extends State<ReportsHubScreen> {
               onChanged: (v) => setState(() => _search = v.trim()),
             ),
           ),
-          SizedBox(
-            height: 40,
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              scrollDirection: Axis.horizontal,
-              itemCount: cats.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
-              itemBuilder: (_, i) => ChoiceChip(
-                label: Text(cats[i]),
-                selected: _cat == cats[i],
-                onSelected: (_) => setState(() => _cat = cats[i]),
-              ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: _ReportCategoryTabs(
+              categories: cats,
+              selected: _cat,
+              counts: {
+                for (final c in cats)
+                  c: c == 'All'
+                      ? _kReports.length
+                      : _kReports.where((r) => r.category == c).length,
+              },
+              onChanged: (c) {
+                if (_cat == c) return;
+                setState(() => _cat = c);
+              },
             ),
           ),
           const SizedBox(height: 6),
@@ -124,6 +127,168 @@ class _ReportsHubScreenState extends State<ReportsHubScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ReportCategoryTabs extends StatelessWidget {
+  final List<String> categories;
+  final String selected;
+  final Map<String, int> counts;
+  final ValueChanged<String> onChanged;
+
+  const _ReportCategoryTabs({
+    required this.categories,
+    required this.selected,
+    required this.counts,
+    required this.onChanged,
+  });
+
+  IconData _iconFor(String category) {
+    switch (category) {
+      case 'All':
+        return Icons.grid_view_rounded;
+      case 'Final Results':
+        return Icons.account_balance_outlined;
+      case 'Account Books':
+        return Icons.menu_book_outlined;
+      case 'Sales':
+        return Icons.trending_up_rounded;
+      case 'Purchase':
+        return Icons.shopping_bag_outlined;
+      case 'Receivables & Payables':
+        return Icons.swap_horiz_rounded;
+      case 'Inventory':
+        return Icons.inventory_2_outlined;
+      case 'GST & Tax':
+        return Icons.receipt_long_outlined;
+      default:
+        return Icons.bar_chart_rounded;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest
+            .withValues(alpha: isDark ? 0.55 : 0.7),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: isDark ? 0.45 : 0.65),
+          width: 1,
+        ),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: categories.map((cat) {
+            final isSelected = selected == cat;
+            final fg = isSelected ? scheme.primary : scheme.onSurfaceVariant;
+            final count = counts[cat] ?? 0;
+
+            return Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Semantics(
+                button: true,
+                selected: isSelected,
+                label: '$cat reports, $count items',
+                child: ExcludeSemantics(
+                  child: Material(
+                    color: Colors.transparent,
+                    borderRadius: BorderRadius.circular(10),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => onChanged(cat),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        curve: Curves.easeOutCubic,
+                        constraints: const BoxConstraints(minHeight: 40),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color:
+                              isSelected ? scheme.surface : Colors.transparent,
+                          borderRadius: BorderRadius.circular(10),
+                          border: isSelected
+                              ? Border.all(
+                                  color: scheme.primary.withValues(
+                                    alpha: isDark ? 0.35 : 0.18,
+                                  ),
+                                  width: 1,
+                                )
+                              : null,
+                          boxShadow: isSelected
+                              ? [
+                                  BoxShadow(
+                                    color: scheme.shadow.withValues(
+                                      alpha: isDark ? 0.28 : 0.08,
+                                    ),
+                                    blurRadius: 8,
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ]
+                              : null,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(_iconFor(cat), size: 15, color: fg),
+                            const SizedBox(width: 6),
+                            Text(
+                              cat,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                fontSize: 12.5,
+                                fontWeight: isSelected
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
+                                color: fg,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 1.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isSelected
+                                    ? scheme.primary.withValues(
+                                        alpha: isDark ? 0.22 : 0.12,
+                                      )
+                                    : scheme.onSurfaceVariant.withValues(
+                                        alpha: isDark ? 0.16 : 0.10,
+                                      ),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                '$count',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: fg,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }).toList(),
+        ),
       ),
     );
   }

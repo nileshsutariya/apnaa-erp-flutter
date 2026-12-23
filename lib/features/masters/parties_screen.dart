@@ -80,20 +80,13 @@ class _PartiesScreenState extends ConsumerState<PartiesScreen> {
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: ['all', 'customer', 'vendor', 'both'].map((t) {
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(ErpFormat.titleize(t)),
-                    selected: _typeFilter == t,
-                    onSelected: (_) {
-                      setState(() => _typeFilter = t);
-                      _load();
-                    },
-                  ),
-                );
-              }).toList(),
+            child: _PartyFilterTabs(
+              selected: _typeFilter,
+              onChanged: (t) {
+                if (_typeFilter == t) return;
+                setState(() => _typeFilter = t);
+                _load();
+              },
             ),
           ),
           const SizedBox(height: 6),
@@ -146,6 +139,135 @@ class _PartiesScreenState extends ConsumerState<PartiesScreen> {
                       ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _PartyFilterTabs extends StatelessWidget {
+  final String selected;
+  final ValueChanged<String> onChanged;
+
+  const _PartyFilterTabs({
+    required this.selected,
+    required this.onChanged,
+  });
+
+  static const _tabs = [
+    (id: 'all', label: 'All', icon: Icons.groups_outlined),
+    (id: 'customer', label: 'Customer', icon: Icons.person_outline_rounded),
+    (id: 'vendor', label: 'Vendor', icon: Icons.storefront_outlined),
+    (id: 'both', label: 'Both', icon: Icons.sync_alt_rounded),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest
+            .withValues(alpha: isDark ? 0.55 : 0.7),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: isDark ? 0.45 : 0.65),
+          width: 1,
+        ),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final useExpanded = constraints.maxWidth >= 340 && textScale <= 1.15;
+
+          Widget buildTab(({String id, String label, IconData icon}) tab) {
+            final isSelected = selected == tab.id;
+            final fg = isSelected ? scheme.primary : scheme.onSurfaceVariant;
+
+            final pill = Semantics(
+              button: true,
+              selected: isSelected,
+              label: '${tab.label} parties filter',
+              child: ExcludeSemantics(
+                child: Material(
+                  color: Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () => onChanged(tab.id),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      curve: Curves.easeOutCubic,
+                      constraints: const BoxConstraints(minHeight: 40),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isSelected ? scheme.surface : Colors.transparent,
+                        borderRadius: BorderRadius.circular(10),
+                        border: isSelected
+                            ? Border.all(
+                                color: scheme.primary.withValues(
+                                  alpha: isDark ? 0.35 : 0.18,
+                                ),
+                                width: 1,
+                              )
+                            : null,
+                        boxShadow: isSelected
+                            ? [
+                                BoxShadow(
+                                  color: scheme.shadow.withValues(
+                                    alpha: isDark ? 0.28 : 0.08,
+                                  ),
+                                  blurRadius: 8,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ]
+                            : null,
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(tab.icon, size: 15, color: fg),
+                          const SizedBox(width: 5),
+                          Flexible(
+                            child: Text(
+                              tab.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                fontSize: 12.5,
+                                fontWeight: isSelected
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
+                                color: fg,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+
+            return useExpanded ? Expanded(child: pill) : pill;
+          }
+
+          if (useExpanded) {
+            return Row(children: _tabs.map(buildTab).toList());
+          }
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: _tabs.map(buildTab).toList()),
+          );
+        },
       ),
     );
   }
@@ -342,16 +464,26 @@ class _PartyFormScreenState extends State<PartyFormScreen> {
                       children: [
                         Expanded(
                           child: DropdownButtonFormField<String>(
-                            value: _partyType,
+                            isExpanded: true,
+                            value: const {'customer', 'vendor', 'both'}
+                                    .contains(_partyType)
+                                ? _partyType
+                                : 'customer',
                             decoration:
                                 const InputDecoration(labelText: 'Party Type'),
                             items: const [
                               DropdownMenuItem(
-                                  value: 'customer', child: Text('Customer')),
+                                  value: 'customer',
+                                  child: Text('Customer',
+                                      overflow: TextOverflow.ellipsis)),
                               DropdownMenuItem(
-                                  value: 'vendor', child: Text('Vendor')),
+                                  value: 'vendor',
+                                  child: Text('Vendor',
+                                      overflow: TextOverflow.ellipsis)),
                               DropdownMenuItem(
-                                  value: 'both', child: Text('Both')),
+                                  value: 'both',
+                                  child: Text('Both',
+                                      overflow: TextOverflow.ellipsis)),
                             ],
                             onChanged: (v) =>
                                 setState(() => _partyType = v ?? 'customer'),
@@ -360,23 +492,44 @@ class _PartyFormScreenState extends State<PartyFormScreen> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: DropdownButtonFormField<String>(
-                            value: _gstRegType,
+                            isExpanded: true,
+                            value: const {
+                              'regular',
+                              'composition',
+                              'unregistered',
+                              'consumer',
+                              'sez',
+                              'overseas',
+                            }.contains(_gstRegType)
+                                ? _gstRegType
+                                : 'regular',
                             decoration:
                                 const InputDecoration(labelText: 'GST Reg'),
                             items: const [
                               DropdownMenuItem(
-                                  value: 'regular', child: Text('Regular')),
+                                  value: 'regular',
+                                  child: Text('Regular',
+                                      overflow: TextOverflow.ellipsis)),
                               DropdownMenuItem(
                                   value: 'composition',
-                                  child: Text('Composition')),
+                                  child: Text('Composition',
+                                      overflow: TextOverflow.ellipsis)),
                               DropdownMenuItem(
                                   value: 'unregistered',
-                                  child: Text('Unregistered')),
+                                  child: Text('Unregistered',
+                                      overflow: TextOverflow.ellipsis)),
                               DropdownMenuItem(
-                                  value: 'consumer', child: Text('Consumer')),
-                              DropdownMenuItem(value: 'sez', child: Text('SEZ')),
+                                  value: 'consumer',
+                                  child: Text('Consumer',
+                                      overflow: TextOverflow.ellipsis)),
                               DropdownMenuItem(
-                                  value: 'overseas', child: Text('Overseas')),
+                                  value: 'sez',
+                                  child: Text('SEZ',
+                                      overflow: TextOverflow.ellipsis)),
+                              DropdownMenuItem(
+                                  value: 'overseas',
+                                  child: Text('Overseas',
+                                      overflow: TextOverflow.ellipsis)),
                             ],
                             onChanged: (v) =>
                                 setState(() => _gstRegType = v ?? 'regular'),
@@ -394,6 +547,7 @@ class _PartyFormScreenState extends State<PartyFormScreen> {
                     ),
                     const SizedBox(height: 12),
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
                           child: TextFormField(
@@ -421,6 +575,7 @@ class _PartyFormScreenState extends State<PartyFormScreen> {
                     ),
                     const SizedBox(height: 12),
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
                           child: TextFormField(
@@ -435,12 +590,20 @@ class _PartyFormScreenState extends State<PartyFormScreen> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: DropdownButtonFormField<String>(
-                            value: _stateCode,
+                            isExpanded: true,
+                            value: kIndianStateCodes.contains(_stateCode)
+                                ? _stateCode
+                                : null,
                             decoration:
                                 const InputDecoration(labelText: 'State *'),
                             items: kIndianStates
                                 .map((s) => DropdownMenuItem(
-                                    value: s.code, child: Text(s.label)))
+                                      value: s.code,
+                                      child: Text(
+                                        s.label,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ))
                                 .toList(),
                             onChanged: (v) =>
                                 setState(() => _stateCode = v ?? '24'),
@@ -450,6 +613,7 @@ class _PartyFormScreenState extends State<PartyFormScreen> {
                     ),
                     const SizedBox(height: 12),
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
                           child: TextFormField(
@@ -522,15 +686,22 @@ class _PartyFormScreenState extends State<PartyFormScreen> {
                     ),
                     const SizedBox(height: 10),
                     DropdownButtonFormField<String>(
-                      value: _creditAction,
+                      isExpanded: true,
+                      value: const {'warn_allow', 'warn_restrict'}
+                              .contains(_creditAction)
+                          ? _creditAction
+                          : 'warn_allow',
                       decoration: const InputDecoration(
                           labelText: 'When Credit Limit Exceeded'),
                       items: const [
                         DropdownMenuItem(
-                            value: 'warn_allow', child: Text('Warn & Allow')),
+                            value: 'warn_allow',
+                            child: Text('Warn & Allow',
+                                overflow: TextOverflow.ellipsis)),
                         DropdownMenuItem(
                             value: 'warn_restrict',
-                            child: Text('Block Creation')),
+                            child: Text('Block Creation',
+                                overflow: TextOverflow.ellipsis)),
                       ],
                       onChanged: (v) =>
                           setState(() => _creditAction = v ?? 'warn_allow'),
@@ -551,13 +722,21 @@ class _PartyFormScreenState extends State<PartyFormScreen> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: DropdownButtonFormField<String>(
-                            value: _openBalType,
+                            isExpanded: true,
+                            value: const {'debit', 'credit'}
+                                    .contains(_openBalType)
+                                ? _openBalType
+                                : 'debit',
                             decoration: const InputDecoration(labelText: 'Dr/Cr'),
                             items: const [
                               DropdownMenuItem(
-                                  value: 'debit', child: Text('Dr')),
+                                  value: 'debit',
+                                  child: Text('Dr',
+                                      overflow: TextOverflow.ellipsis)),
                               DropdownMenuItem(
-                                  value: 'credit', child: Text('Cr')),
+                                  value: 'credit',
+                                  child: Text('Cr',
+                                      overflow: TextOverflow.ellipsis)),
                             ],
                             onChanged: (v) =>
                                 setState(() => _openBalType = v ?? 'debit'),
@@ -594,6 +773,7 @@ class _PartyFormScreenState extends State<PartyFormScreen> {
                     ),
                     const SizedBox(height: 10),
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
                           child: TextFormField(

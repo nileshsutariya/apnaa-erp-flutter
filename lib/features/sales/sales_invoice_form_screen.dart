@@ -234,6 +234,11 @@ class _SalesInvoiceFormScreenState
       return;
     }
 
+    if (_seriesId.isEmpty) {
+      showErpSnack(context, 'Please select a voucher series.', isError: true);
+      return;
+    }
+
     final active = _lines.where((l) => l.itemId.isNotEmpty).toList();
     final lineErr = ErpValidators.validateDocumentLines(
       active.map((l) => l.toValidatorInput()).toList(),
@@ -359,6 +364,7 @@ class _SalesInvoiceFormScreenState
                 child: Column(
                   children: [
                     DropdownButtonFormField<String>(
+                      isExpanded: true,
                       value: _seriesList.any((s) => s['id'].toString() == _seriesId)
                           ? _seriesId
                           : null,
@@ -366,7 +372,10 @@ class _SalesInvoiceFormScreenState
                       items: _seriesList
                           .map((s) => DropdownMenuItem(
                                 value: s['id'].toString(),
-                                child: Text('${s['name']} (${s['prefix']})'),
+                                child: Text(
+                                  '${s['name']} (${s['prefix']})',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ))
                           .toList(),
                       onChanged: (v) => setState(() => _seriesId = v ?? ''),
@@ -435,12 +444,20 @@ class _SalesInvoiceFormScreenState
                       children: [
                         Expanded(
                           child: DropdownButtonFormField<String>(
-                            value: _posStateCode,
+                            isExpanded: true,
+                            value: kIndianStateCodes.contains(_posStateCode)
+                                ? _posStateCode
+                                : null,
                             decoration: const InputDecoration(
                                 labelText: 'Place of Supply *'),
                             items: kIndianStates
                                 .map((s) => DropdownMenuItem(
-                                    value: s.code, child: Text(s.label)))
+                                      value: s.code,
+                                      child: Text(
+                                        s.label,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ))
                                 .toList(),
                             onChanged: (v) =>
                                 setState(() => _posStateCode = v ?? '24'),
@@ -449,19 +466,46 @@ class _SalesInvoiceFormScreenState
                         const SizedBox(width: 8),
                         Expanded(
                           child: DropdownButtonFormField<String>(
-                            value: _invoiceType,
+                            isExpanded: true,
+                            value: const {
+                              'tax_invoice',
+                              'bill_of_supply',
+                              'export',
+                              'sez',
+                            }.contains(_invoiceType)
+                                ? _invoiceType
+                                : 'tax_invoice',
                             decoration:
                                 const InputDecoration(labelText: 'Invoice Type'),
                             items: const [
                               DropdownMenuItem(
-                                  value: 'tax_invoice',
-                                  child: Text('Tax Invoice')),
+                                value: 'tax_invoice',
+                                child: Text(
+                                  'Tax Invoice',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
                               DropdownMenuItem(
-                                  value: 'bill_of_supply',
-                                  child: Text('Bill of Supply')),
+                                value: 'bill_of_supply',
+                                child: Text(
+                                  'Bill of Supply',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
                               DropdownMenuItem(
-                                  value: 'export', child: Text('Export')),
-                              DropdownMenuItem(value: 'sez', child: Text('SEZ')),
+                                value: 'export',
+                                child: Text(
+                                  'Export',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              DropdownMenuItem(
+                                value: 'sez',
+                                child: Text(
+                                  'SEZ',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
                             ],
                             onChanged: (v) =>
                                 setState(() => _invoiceType = v ?? 'tax_invoice'),
@@ -568,6 +612,7 @@ class _SalesInvoiceFormScreenState
                     if (_isPaymentReceived) ...[
                       const SizedBox(height: 8),
                       DropdownButtonFormField<String>(
+                        isExpanded: true,
                         value: _cashBankAccounts
                                 .any((a) => a['id'].toString() == _depositAccountId)
                             ? _depositAccountId
@@ -577,7 +622,10 @@ class _SalesInvoiceFormScreenState
                         items: _cashBankAccounts
                             .map((a) => DropdownMenuItem(
                                   value: a['id'].toString(),
-                                  child: Text(a['name']?.toString() ?? ''),
+                                  child: Text(
+                                    a['name']?.toString() ?? '',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ))
                             .toList(),
                         onChanged: (v) =>
@@ -588,21 +636,39 @@ class _SalesInvoiceFormScreenState
                         children: [
                           Expanded(
                             child: DropdownButtonFormField<String>(
-                              value: _paymentMode,
+                              isExpanded: true,
+                              value: const {
+                                'cash',
+                                'upi',
+                                'bank_transfer',
+                                'cheque',
+                                'card',
+                              }.contains(_paymentMode)
+                                  ? _paymentMode
+                                  : 'cash',
                               decoration:
                                   const InputDecoration(labelText: 'Mode'),
                               items: const [
                                 DropdownMenuItem(
-                                    value: 'cash', child: Text('Cash')),
+                                    value: 'cash',
+                                    child: Text('Cash',
+                                        overflow: TextOverflow.ellipsis)),
                                 DropdownMenuItem(
-                                    value: 'upi', child: Text('UPI')),
+                                    value: 'upi',
+                                    child: Text('UPI',
+                                        overflow: TextOverflow.ellipsis)),
                                 DropdownMenuItem(
                                     value: 'bank_transfer',
-                                    child: Text('Bank Transfer')),
+                                    child: Text('Bank Transfer',
+                                        overflow: TextOverflow.ellipsis)),
                                 DropdownMenuItem(
-                                    value: 'cheque', child: Text('Cheque')),
+                                    value: 'cheque',
+                                    child: Text('Cheque',
+                                        overflow: TextOverflow.ellipsis)),
                                 DropdownMenuItem(
-                                    value: 'card', child: Text('Card')),
+                                    value: 'card',
+                                    child: Text('Card',
+                                        overflow: TextOverflow.ellipsis)),
                               ],
                               onChanged: (v) =>
                                   setState(() => _paymentMode = v ?? 'cash'),
@@ -672,13 +738,17 @@ class _SalesInvoiceFormScreenState
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
-              fontSize: bold ? 15 : 13,
+          Flexible(
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
+                fontSize: bold ? 15 : 13,
+              ),
             ),
           ),
+          const SizedBox(width: 8),
           Text(
             ErpFormat.currency(val),
             style: TextStyle(

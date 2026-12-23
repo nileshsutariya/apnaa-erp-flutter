@@ -66,24 +66,14 @@ class _CashBankVouchersScreenState
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: ['all', 'receipt', 'payment', 'contra'].map((t) {
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(
-                      label: Text(ErpFormat.titleize(t)),
-                      selected: _typeFilter == t,
-                      onSelected: (_) {
-                        setState(() => _typeFilter = t);
-                        _load();
-                      },
-                    ),
-                  );
-                }).toList(),
-              ),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+            child: _VoucherFilterTabs(
+              selected: _typeFilter,
+              onChanged: (t) {
+                if (_typeFilter == t) return;
+                setState(() => _typeFilter = t);
+                _load();
+              },
             ),
           ),
           Expanded(
@@ -257,6 +247,135 @@ class _CashBankVouchersScreenState
     } catch (e) {
       if (mounted) showErpSnack(context, apiErrorMessage(e), isError: true);
     }
+  }
+}
+
+class _VoucherFilterTabs extends StatelessWidget {
+  final String selected;
+  final ValueChanged<String> onChanged;
+
+  const _VoucherFilterTabs({
+    required this.selected,
+    required this.onChanged,
+  });
+
+  static const _tabs = [
+    (id: 'all', label: 'All', icon: Icons.receipt_long_outlined),
+    (id: 'receipt', label: 'Receipt', icon: Icons.south_west_rounded),
+    (id: 'payment', label: 'Payment', icon: Icons.north_east_rounded),
+    (id: 'contra', label: 'Contra', icon: Icons.swap_horiz_rounded),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest
+            .withValues(alpha: isDark ? 0.55 : 0.7),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: isDark ? 0.45 : 0.65),
+          width: 1,
+        ),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final useExpanded = constraints.maxWidth >= 340 && textScale <= 1.15;
+
+          Widget buildTab(({String id, String label, IconData icon}) tab) {
+            final isSelected = selected == tab.id;
+            final fg = isSelected ? scheme.primary : scheme.onSurfaceVariant;
+
+            final pill = Semantics(
+              button: true,
+              selected: isSelected,
+              label: '${tab.label} vouchers filter',
+              child: ExcludeSemantics(
+                child: Material(
+                  color: Colors.transparent,
+                  borderRadius: BorderRadius.circular(10),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () => onChanged(tab.id),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      curve: Curves.easeOutCubic,
+                      constraints: const BoxConstraints(minHeight: 40),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isSelected ? scheme.surface : Colors.transparent,
+                        borderRadius: BorderRadius.circular(10),
+                        border: isSelected
+                            ? Border.all(
+                                color: scheme.primary.withValues(
+                                  alpha: isDark ? 0.35 : 0.18,
+                                ),
+                                width: 1,
+                              )
+                            : null,
+                        boxShadow: isSelected
+                            ? [
+                                BoxShadow(
+                                  color: scheme.shadow.withValues(
+                                    alpha: isDark ? 0.28 : 0.08,
+                                  ),
+                                  blurRadius: 8,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ]
+                            : null,
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(tab.icon, size: 15, color: fg),
+                          const SizedBox(width: 5),
+                          Flexible(
+                            child: Text(
+                              tab.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                fontSize: 12.5,
+                                fontWeight: isSelected
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
+                                color: fg,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+
+            return useExpanded ? Expanded(child: pill) : pill;
+          }
+
+          if (useExpanded) {
+            return Row(children: _tabs.map(buildTab).toList());
+          }
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: _tabs.map(buildTab).toList()),
+          );
+        },
+      ),
+    );
   }
 }
 

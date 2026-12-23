@@ -92,23 +92,15 @@ class _SalesInvoicesScreenState extends ConsumerState<SalesInvoicesScreen> {
               onChanged: (v) => _search = v.trim(),
             ),
           ),
-          SizedBox(
-            height: 40,
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              scrollDirection: Axis.horizontal,
-              itemCount: statuses.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
-              itemBuilder: (_, i) {
-                final s = statuses[i];
-                return ChoiceChip(
-                  label: Text(ErpFormat.titleize(s)),
-                  selected: _statusFilter == s,
-                  onSelected: (_) {
-                    setState(() => _statusFilter = s);
-                    _load();
-                  },
-                );
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: _InvoiceStatusTabs(
+              statuses: statuses,
+              selected: _statusFilter,
+              onChanged: (s) {
+                if (_statusFilter == s) return;
+                setState(() => _statusFilter = s);
+                _load();
               },
             ),
           ),
@@ -208,6 +200,137 @@ class _SalesInvoicesScreenState extends ConsumerState<SalesInvoicesScreen> {
                       ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _InvoiceStatusTabs extends StatelessWidget {
+  final List<String> statuses;
+  final String selected;
+  final ValueChanged<String> onChanged;
+
+  const _InvoiceStatusTabs({
+    required this.statuses,
+    required this.selected,
+    required this.onChanged,
+  });
+
+  IconData _iconFor(String status) {
+    switch (status) {
+      case 'all':
+        return Icons.receipt_long_outlined;
+      case 'draft':
+        return Icons.edit_note_rounded;
+      case 'posted':
+        return Icons.task_alt_rounded;
+      case 'partially_paid':
+        return Icons.timelapse_rounded;
+      case 'paid':
+        return Icons.check_circle_outline_rounded;
+      case 'cancelled':
+        return Icons.cancel_outlined;
+      default:
+        return Icons.label_outline_rounded;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest
+            .withValues(alpha: isDark ? 0.55 : 0.7),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: isDark ? 0.45 : 0.65),
+          width: 1,
+        ),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: statuses.map((s) {
+            final isSelected = selected == s;
+            final label = ErpFormat.titleize(s);
+            final fg = isSelected ? scheme.primary : scheme.onSurfaceVariant;
+
+            return Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: Semantics(
+                button: true,
+                selected: isSelected,
+                label: '$label invoices filter',
+                child: ExcludeSemantics(
+                  child: Material(
+                    color: Colors.transparent,
+                    borderRadius: BorderRadius.circular(10),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => onChanged(s),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        curve: Curves.easeOutCubic,
+                        constraints: const BoxConstraints(minHeight: 40),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color:
+                              isSelected ? scheme.surface : Colors.transparent,
+                          borderRadius: BorderRadius.circular(10),
+                          border: isSelected
+                              ? Border.all(
+                                  color: scheme.primary.withValues(
+                                    alpha: isDark ? 0.35 : 0.18,
+                                  ),
+                                  width: 1,
+                                )
+                              : null,
+                          boxShadow: isSelected
+                              ? [
+                                  BoxShadow(
+                                    color: scheme.shadow.withValues(
+                                      alpha: isDark ? 0.28 : 0.08,
+                                    ),
+                                    blurRadius: 8,
+                                    offset: const Offset(0, 2),
+                                  ),
+                                ]
+                              : null,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(_iconFor(s), size: 15, color: fg),
+                            const SizedBox(width: 6),
+                            Text(
+                              label,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                fontSize: 12.5,
+                                fontWeight: isSelected
+                                    ? FontWeight.w700
+                                    : FontWeight.w600,
+                                color: fg,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }).toList(),
+        ),
       ),
     );
   }

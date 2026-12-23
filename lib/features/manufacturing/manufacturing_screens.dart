@@ -454,7 +454,8 @@ class _PostProductionSheetState extends State<_PostProductionSheet> {
         totalSum += q;
         if (o['output_type'] == 'good_product') goodSum += q;
       }
-      await ErpServices.post('/production-vouchers/${widget.voucherId}/post', data: {
+      await ErpServices.post(
+          '/production-vouchers/${widget.voucherId}/post', {
         'actual_output_quantity': goodSum > 0
             ? goodSum
             : (totalSum > 0 ? totalSum : _voucher['planned_output_quantity'] ?? 1),
