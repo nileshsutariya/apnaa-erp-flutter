@@ -15,6 +15,7 @@ import '../../widgets/ui_kit.dart';
 import 'delivery_challans_screen.dart';
 import 'sales_invoice_form_screen.dart';
 import 'sales_invoices_screen.dart';
+import 'sales_order_pdf_builder.dart';
 
 class SalesHubScreen extends ConsumerWidget {
   const SalesHubScreen({super.key});
@@ -417,79 +418,115 @@ class _SalesOrdersScreenState extends ConsumerState<SalesOrdersScreen> {
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
         ),
-        builder: (ctx) => Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
+        builder: (ctx) {
+          bool printing = false;
+          return StatefulBuilder(
+            builder: (ctx, setSheetState) => Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(doc['doc_no']?.toString() ?? '',
-                      style: const TextStyle(
-                          fontSize: 17, fontWeight: FontWeight.w700)),
-                  const Spacer(),
-                  IconButton(
-                    icon: const Icon(Icons.print_outlined),
-                    onPressed: () => A4PdfBuilder.printDocument(
-                      title: 'Sales Order',
-                      doc: doc,
-                      company: ref.read(authProvider).activeCompany,
-                    ),
+                  Row(
+                    children: [
+                      Text(doc['doc_no']?.toString() ?? '',
+                          style: const TextStyle(
+                              fontSize: 17, fontWeight: FontWeight.w700)),
+                      const Spacer(),
+                      IconButton(
+                        tooltip: 'Print Sales Order',
+                        icon: printing
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.print_outlined),
+                        onPressed: printing
+                            ? null
+                            : () async {
+                                setSheetState(() => printing = true);
+                                try {
+                                  await SalesOrderPdfBuilder.printSalesOrder(
+                                    doc: doc,
+                                    company:
+                                        ref.read(authProvider).activeCompany,
+                                  );
+                                } catch (e) {
+                                  if (mounted) {
+                                    showErpSnack(
+                                      context,
+                                      'Failed to generate PDF: $e',
+                                      isError: true,
+                                    );
+                                  }
+                                } finally {
+                                  if (ctx.mounted) {
+                                    setSheetState(() => printing = false);
+                                  }
+                                }
+                              },
+                      ),
+                      StatusBadge(status: doc['status']?.toString() ?? 'draft'),
+                    ],
                   ),
-                  StatusBadge(status: doc['status']?.toString() ?? 'draft'),
+                  const SizedBox(height: 8),
+                  Text('Customer: ${doc['party']?['name'] ?? '—'}'),
+                  Text(
+                      'Total: ${ErpFormat.currency(ErpFormat.toDouble(doc['grand_total']))}',
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 16),
+                  if (doc['status'] == 'draft')
+                    ElevatedButton(
+                      onPressed: () async {
+                        try {
+                          await ErpServices.post('/sales-orders/$id/confirm');
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          _load();
+                          if (mounted) {
+                            showErpSnack(context, 'Sales order confirmed.');
+                          }
+                        } catch (e) {
+                          if (mounted) {
+                            showErpSnack(context, apiErrorMessage(e),
+                                isError: true);
+                          }
+                        }
+                      },
+                      child: const Text('Confirm Order'),
+                    ),
+                  if (doc['status'] == 'confirmed') ...[
+                    const SizedBox(height: 8),
+                    ElevatedButton(
+                      onPressed: () async {
+                        try {
+                          final prefill = await ErpServices.get(
+                              '/sales-orders/$id/prefill-invoice');
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          if (!mounted) return;
+                          await Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  SalesInvoiceFormScreen(prefill: prefill),
+                            ),
+                          );
+                          _load();
+                        } catch (e) {
+                          if (mounted) {
+                            showErpSnack(context, apiErrorMessage(e),
+                                isError: true);
+                          }
+                        }
+                      },
+                      child: const Text('Convert to Sales Invoice'),
+                    ),
+                  ],
                 ],
               ),
-              const SizedBox(height: 8),
-              Text('Customer: ${doc['party']?['name'] ?? '—'}'),
-              Text(
-                  'Total: ${ErpFormat.currency(ErpFormat.toDouble(doc['grand_total']))}',
-                  style: const TextStyle(fontWeight: FontWeight.w700)),
-              const SizedBox(height: 16),
-              if (doc['status'] == 'draft')
-                ElevatedButton(
-                  onPressed: () async {
-                    try {
-                      await ErpServices.post('/sales-orders/$id/confirm');
-                      if (ctx.mounted) Navigator.pop(ctx);
-                      _load();
-                      if (mounted) showErpSnack(context, 'Sales order confirmed.');
-                    } catch (e) {
-                      if (mounted) {
-                        showErpSnack(context, apiErrorMessage(e), isError: true);
-                      }
-                    }
-                  },
-                  child: const Text('Confirm Order'),
-                ),
-              if (doc['status'] == 'confirmed') ...[
-                const SizedBox(height: 8),
-                ElevatedButton(
-                  onPressed: () async {
-                    try {
-                      final prefill = await ErpServices.get(
-                          '/sales-orders/$id/prefill-invoice');
-                      if (ctx.mounted) Navigator.pop(ctx);
-                      if (!mounted) return;
-                      await Navigator.push(
-                        context,
-                        MaterialPageRoute(
-                          builder: (_) => SalesInvoiceFormScreen(prefill: prefill),
-                        ),
-                      );
-                      _load();
-                    } catch (e) {
-                      if (mounted) {
-                        showErpSnack(context, apiErrorMessage(e), isError: true);
-                      }
-                    }
-                  },
-                  child: const Text('Convert to Sales Invoice'),
-                ),
-              ],
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       );
     } catch (e) {
       if (mounted) showErpSnack(context, apiErrorMessage(e), isError: true);

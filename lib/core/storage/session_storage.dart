@@ -10,12 +10,14 @@ class SessionStorage {
   static const _kCompanyId = 'company_id';
   static const _kFyId = 'financial_year_id';
   static const _kBranchId = 'branch_id';
+  static const _kLastCompanyId = 'last_company_id';
 
   static String? _cachedToken;
   static String? _cachedTenantId;
   static String? _cachedCompanyId;
   static String? _cachedFyId;
   static String? _cachedBranchId;
+  static String? _cachedLastCompanyId;
 
   static Future<void> init() async {
     _cachedToken = await _secure.read(key: _kToken);
@@ -24,6 +26,7 @@ class SessionStorage {
     _cachedCompanyId = prefs.getString(_kCompanyId);
     _cachedFyId = prefs.getString(_kFyId);
     _cachedBranchId = prefs.getString(_kBranchId);
+    _cachedLastCompanyId = prefs.getString(_kLastCompanyId);
   }
 
   static String? get token => _cachedToken;
@@ -31,6 +34,7 @@ class SessionStorage {
   static String? get companyId => _cachedCompanyId;
   static String? get financialYearId => _cachedFyId;
   static String? get branchId => _cachedBranchId;
+  static String? get lastCompanyId => _cachedLastCompanyId;
 
   static Future<void> setToken(String? value) async {
     _cachedToken = value;
@@ -58,6 +62,8 @@ class SessionStorage {
       await prefs.remove(_kCompanyId);
     } else {
       await prefs.setString(_kCompanyId, _cachedCompanyId!);
+      _cachedLastCompanyId = _cachedCompanyId;
+      await prefs.setString(_kLastCompanyId, _cachedLastCompanyId!);
     }
   }
 

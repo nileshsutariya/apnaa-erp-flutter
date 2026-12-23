@@ -17,6 +17,8 @@ class AuthState {
   final List<Map<String, dynamic>> financialYears;
   final String? activeFinancialYearId;
   final String? subscriptionBlockMessage;
+  final bool needsWorkspaceSelection;
+  final String? workspaceLoadError;
 
   const AuthState({
     this.loading = true,
@@ -31,6 +33,8 @@ class AuthState {
     this.financialYears = const [],
     this.activeFinancialYearId,
     this.subscriptionBlockMessage,
+    this.needsWorkspaceSelection = false,
+    this.workspaceLoadError,
   });
 
   bool get isAuthenticated => user != null && SessionStorage.token != null;
@@ -104,6 +108,9 @@ class AuthState {
     bool clearFy = false,
     String? subscriptionBlockMessage,
     bool clearSubBlock = false,
+    bool? needsWorkspaceSelection,
+    String? workspaceLoadError,
+    bool clearWorkspaceError = false,
   }) {
     return AuthState(
       loading: loading ?? this.loading,
@@ -121,6 +128,11 @@ class AuthState {
       subscriptionBlockMessage: clearSubBlock
           ? null
           : (subscriptionBlockMessage ?? this.subscriptionBlockMessage),
+      needsWorkspaceSelection:
+          needsWorkspaceSelection ?? this.needsWorkspaceSelection,
+      workspaceLoadError: clearWorkspaceError
+          ? null
+          : (workspaceLoadError ?? this.workspaceLoadError),
     );
   }
 }
@@ -271,9 +283,27 @@ class AuthNotifier extends StateNotifier<AuthState> {
         ? Map<String, dynamic>.from(data['subscription_status'] as Map)
         : null;
 
+    final role = user['platform_role']?.toString();
+    final isPlatformAdmin = role == 'saas_admin' ||
+        role == 'saas_user' ||
+        user['is_platform_admin'] == true;
+
     final tenantId = tenants.isNotEmpty ? tenants.first['id']?.toString() : null;
     if (tenantId != null) {
       await SessionStorage.setTenantId(tenantId);
+    }
+
+    if (isPlatformAdmin) {
+      state = AuthState(
+        loading: false,
+        user: user,
+        tenants: tenants,
+        subscriptionStatus: subStatus,
+        permissions: perms,
+        isOwner: isOwner,
+        activeTenantId: tenantId,
+      );
+      return;
     }
 
     var companies = _toMapList(data['companies']);
@@ -281,11 +311,53 @@ class AuthNotifier extends StateNotifier<AuthState> {
       companies = tenants.expand((t) => _toMapList(t['companies'])).toList();
     }
 
+    String? workspaceLoadError;
+    if (companies.isEmpty) {
+      try {
+        final compRes = await ApiClient.dio.get('/companies');
+        companies = _toMapList(ApiClient.extractList(compRes.data));
+      } catch (e) {
+        workspaceLoadError =
+            apiErrorMessage(e, 'Failed to load companies. Please try again.');
+      }
+    }
+
+    if (workspaceLoadError != null) {
+      state = AuthState(
+        loading: false,
+        user: user,
+        tenants: tenants,
+        subscriptionStatus: subStatus,
+        permissions: perms,
+        isOwner: isOwner,
+        activeTenantId: tenantId,
+        companies: const [],
+        needsWorkspaceSelection: true,
+        workspaceLoadError: workspaceLoadError,
+      );
+      return;
+    }
+
+    if (companies.length > 1) {
+      state = AuthState(
+        loading: false,
+        user: user,
+        tenants: tenants,
+        subscriptionStatus: subStatus,
+        permissions: perms,
+        isOwner: isOwner,
+        activeTenantId: tenantId,
+        companies: companies,
+        needsWorkspaceSelection: true,
+      );
+      return;
+    }
+
     String? companyId;
     List<Map<String, dynamic>> fys = [];
     String? fyId;
 
-    if (companies.isNotEmpty) {
+    if (companies.length == 1) {
       companyId = companies.first['id']?.toString();
       await SessionStorage.setCompanyId(companyId);
       try {
@@ -310,6 +382,76 @@ class AuthNotifier extends StateNotifier<AuthState> {
       activeCompanyId: companyId,
       financialYears: fys,
       activeFinancialYearId: fyId,
+      needsWorkspaceSelection: false,
+    );
+  }
+
+  Future<void> retryLoadCompanies() async {
+    try {
+      final compRes = await ApiClient.dio.get('/companies');
+      final companies = _toMapList(ApiClient.extractList(compRes.data));
+      if (companies.length == 1) {
+        final companyId = companies.first['id']?.toString();
+        await SessionStorage.setCompanyId(companyId);
+        List<Map<String, dynamic>> fys = [];
+        String? fyId;
+        if (companyId != null) {
+          try {
+            final fyRes = await ApiClient.dio.get(
+              '/financial-years',
+              queryParameters: {'company_id': companyId},
+            );
+            fys = _toMapList(ApiClient.extractList(fyRes.data));
+            fyId = await _pickAndStoreFy(fys);
+          } catch (_) {}
+        }
+        state = state.copyWith(
+          companies: companies,
+          activeCompanyId: companyId,
+          financialYears: fys,
+          activeFinancialYearId: fyId,
+          clearFy: fyId == null,
+          needsWorkspaceSelection: false,
+          clearWorkspaceError: true,
+        );
+      } else {
+        state = state.copyWith(
+          companies: companies,
+          needsWorkspaceSelection: companies.length > 1,
+          clearWorkspaceError: true,
+        );
+      }
+    } catch (e) {
+      state = state.copyWith(
+        needsWorkspaceSelection: true,
+        workspaceLoadError:
+            apiErrorMessage(e, 'Failed to load companies. Please try again.'),
+      );
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> fetchFinancialYearsForCompany(
+      String companyId) async {
+    final fyRes = await ApiClient.dio.get(
+      '/financial-years',
+      queryParameters: {'company_id': companyId},
+    );
+    return _toMapList(ApiClient.extractList(fyRes.data));
+  }
+
+  Future<void> confirmWorkspace({
+    required String companyId,
+    required String financialYearId,
+    required List<Map<String, dynamic>> financialYears,
+  }) async {
+    await SessionStorage.setCompanyId(companyId);
+    await SessionStorage.setFinancialYearId(financialYearId);
+    state = state.copyWith(
+      activeCompanyId: companyId,
+      activeFinancialYearId: financialYearId,
+      financialYears: financialYears,
+      needsWorkspaceSelection: false,
+      clearWorkspaceError: true,
     );
   }
 
@@ -321,37 +463,102 @@ class AuthNotifier extends StateNotifier<AuthState> {
     required String companyName,
     String? phone,
   }) async {
+    final trimmedName = name.trim();
+    final trimmedEmail = email.trim();
+    final trimmedCompany = companyName.trim();
+    final trimmedPhone = phone?.trim() ?? '';
+
+    if (password != passwordConfirmation) {
+      throw const FormatException('Passwords do not match.');
+    }
+
     await SessionStorage.clearContext();
     final res = await ApiClient.dio.post('/auth/signup', data: {
-      'name': name.trim(),
-      'email': email.trim(),
+      'name': trimmedName,
+      'email': trimmedEmail,
       'password': password,
       'password_confirmation': passwordConfirmation,
-      'company_name': companyName.trim(),
-      if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
+      'company_name': trimmedCompany,
+      if (trimmedPhone.isNotEmpty) 'phone': trimmedPhone,
     });
-    final data = Map<String, dynamic>.from(res.data as Map);
-    await SessionStorage.setToken(data['access_token']?.toString());
+
+    final data = ApiClient.extractMap(res.data);
+    final token = (data['access_token'] ?? data['token'])?.toString().trim();
+    if (token == null || token.isEmpty) {
+      throw const FormatException(
+        'Registration succeeded, but no access token was returned. Please sign in.',
+      );
+    }
+
+    final rawUser = data['user'];
+    if (rawUser is! Map) {
+      throw const FormatException(
+        'Unexpected response from server during registration. Please try again.',
+      );
+    }
+    final user = Map<String, dynamic>.from(rawUser);
+
+    await SessionStorage.setToken(token);
 
     final tenant = data['tenant'] is Map
         ? Map<String, dynamic>.from(data['tenant'] as Map)
         : null;
-    final tenantId = data['tenant_id']?.toString() ?? tenant?['id']?.toString();
-    if (tenantId != null) {
+    final tenantsFromList = _toMapList(data['tenants']);
+    final tenants = tenantsFromList.isNotEmpty
+        ? tenantsFromList
+        : (tenant != null ? [tenant] : const <Map<String, dynamic>>[]);
+
+    final tenantId = data['tenant_id']?.toString() ??
+        tenant?['id']?.toString() ??
+        (tenants.isNotEmpty ? tenants.first['id']?.toString() : null);
+    if (tenantId != null && tenantId.isNotEmpty) {
       await SessionStorage.setTenantId(tenantId);
     }
 
+    var companies = _toMapList(data['companies']);
+    if (companies.isEmpty && tenant != null) {
+      companies = _toMapList(tenant['companies']);
+    }
+    if (companies.isEmpty && tenants.isNotEmpty) {
+      companies = tenants.expand((t) => _toMapList(t['companies'])).toList();
+    }
+
+    String? companyId;
+    List<Map<String, dynamic>> fys = [];
+    String? fyId;
+
+    if (companies.isNotEmpty) {
+      companyId = companies.first['id']?.toString();
+      await SessionStorage.setCompanyId(companyId);
+      if (companyId != null && companyId.isNotEmpty) {
+        try {
+          final fyRes = await ApiClient.dio.get(
+            '/financial-years',
+            queryParameters: {'company_id': companyId},
+          );
+          fys = _toMapList(ApiClient.extractList(fyRes.data));
+          fyId = await _pickAndStoreFy(fys);
+        } catch (_) {}
+      }
+    }
+
+    final perms = _toStringList(data['permissions']);
+    final isOwner = data['is_owner'] is bool ? data['is_owner'] as bool : true;
+
     state = AuthState(
       loading: false,
-      user: Map<String, dynamic>.from(data['user'] as Map),
-      tenants: tenant != null ? [tenant] : const [],
+      user: user,
+      tenants: tenants,
       subscriptionStatus: data['subscription_status'] is Map
           ? Map<String, dynamic>.from(data['subscription_status'] as Map)
           : null,
-      isOwner: true,
+      permissions: perms,
+      isOwner: isOwner,
       activeTenantId: tenantId,
-      companies: const [],
-      financialYears: const [],
+      companies: companies,
+      activeCompanyId: companyId,
+      financialYears: fys,
+      activeFinancialYearId: fyId,
     );
   }
 

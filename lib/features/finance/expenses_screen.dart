@@ -373,44 +373,28 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final opt in [
-                    ('', 'All'),
-                    ('paid', 'Paid'),
-                    ('unpaid', 'Unpaid'),
-                  ])
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: ChoiceChip(
-                        label: Text(opt.$2),
-                        selected: _payFilter == opt.$1,
-                        onSelected: (_) {
-                          setState(() => _payFilter = opt.$1);
-                          _load();
-                        },
-                      ),
-                    ),
-                  for (final opt in [
-                    ('direct_expense', 'Direct'),
-                    ('indirect_expense', 'Indirect'),
-                  ])
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: FilterChip(
-                        label: Text(opt.$2),
-                        selected: _typeFilter == opt.$1,
-                        onSelected: (sel) {
-                          setState(() => _typeFilter = sel ? opt.$1 : '');
-                          _load();
-                        },
-                      ),
-                    ),
-                ],
-              ),
+            padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
+            child: _ExpenseFilterTabs(
+              payFilter: _payFilter,
+              typeFilter: _typeFilter,
+              onPayChanged: (val) {
+                if (_payFilter == val) return;
+                setState(() => _payFilter = val);
+                _load();
+              },
+              onTypeChanged: (val) {
+                final next = _typeFilter == val ? '' : val;
+                if (_typeFilter == next) return;
+                setState(() => _typeFilter = next);
+                _load();
+              },
+              onReset: () {
+                setState(() {
+                  _payFilter = '';
+                  _typeFilter = '';
+                });
+                _load();
+              },
             ),
           ),
           Expanded(
@@ -488,6 +472,302 @@ class _ExpensesScreenState extends ConsumerState<ExpensesScreen> {
                       ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ExpenseFilterTabs extends StatelessWidget {
+  final String payFilter;
+  final String typeFilter;
+  final ValueChanged<String> onPayChanged;
+  final ValueChanged<String> onTypeChanged;
+  final VoidCallback onReset;
+
+  const _ExpenseFilterTabs({
+    required this.payFilter,
+    required this.typeFilter,
+    required this.onPayChanged,
+    required this.onTypeChanged,
+    required this.onReset,
+  });
+
+  static const _payTabs = [
+    (value: '', label: 'All', icon: Icons.receipt_long_rounded, color: AppColors.primary),
+    (value: 'paid', label: 'Paid', icon: Icons.verified_rounded, color: AppColors.emerald600),
+    (value: 'unpaid', label: 'Unpaid', icon: Icons.schedule_rounded, color: AppColors.amber700),
+  ];
+
+  static const _typeTabs = [
+    (
+      value: '',
+      label: 'All Types',
+      dotColor: AppColors.ink500,
+      activeBg: Color(0xFFF1F5F9),
+      activeBorder: AppColors.borderStrong,
+      activeText: AppColors.ink900,
+    ),
+    (
+      value: 'direct_expense',
+      label: 'Direct',
+      dotColor: AppColors.indigo600,
+      activeBg: AppColors.indigo50,
+      activeBorder: Color(0xFFC7D2FE),
+      activeText: AppColors.indigo600,
+    ),
+    (
+      value: 'indirect_expense',
+      label: 'Indirect',
+      dotColor: AppColors.amber700,
+      activeBg: AppColors.amber50,
+      activeBorder: AppColors.amber200,
+      activeText: AppColors.amber700,
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final activeIndex = _payTabs
+        .indexWhere((t) => t.value == payFilter)
+        .clamp(0, _payTabs.length - 1);
+    final hasAnyFilter = payFilter.isNotEmpty || typeFilter.isNotEmpty;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Sliding segmented tab bar for All / Paid / Unpaid
+        Container(
+          height: 44,
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: const Color(0xFFEEF2F6),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final tabWidth = constraints.maxWidth / _payTabs.length;
+              return Stack(
+                children: [
+                  AnimatedPositioned(
+                    duration: const Duration(milliseconds: 240),
+                    curve: Curves.easeOutCubic,
+                    left: activeIndex * tabWidth,
+                    top: 0,
+                    bottom: 0,
+                    width: tabWidth,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: _payTabs[activeIndex].color.withValues(alpha: 0.18),
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.ink900.withValues(alpha: 0.06),
+                            blurRadius: 8,
+                            offset: const Offset(0, 2),
+                          ),
+                          BoxShadow(
+                            color: _payTabs[activeIndex].color.withValues(alpha: 0.06),
+                            blurRadius: 2,
+                            offset: const Offset(0, 1),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      for (final tab in _payTabs)
+                        Expanded(
+                          child: _SegmentedTabItem(
+                            label: tab.label,
+                            icon: tab.icon,
+                            selected: payFilter == tab.value,
+                            activeColor: tab.color,
+                            onTap: () => onPayChanged(tab.value),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 8),
+        // Secondary pill filter row for Direct / Indirect expense type
+        Row(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final opt in _typeTabs)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: _TypePill(
+                          label: opt.label,
+                          dotColor: opt.dotColor,
+                          selected: typeFilter == opt.value,
+                          activeBg: opt.activeBg,
+                          activeBorder: opt.activeBorder,
+                          activeText: opt.activeText,
+                          onTap: () => onTypeChanged(opt.value),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            if (hasAnyFilter)
+              TextButton.icon(
+                onPressed: onReset,
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.ink500,
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  minimumSize: const Size(0, 30),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                icon: const Icon(Icons.close_rounded, size: 14),
+                label: const Text(
+                  'Reset',
+                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _SegmentedTabItem extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final Color activeColor;
+  final VoidCallback onTap;
+
+  const _SegmentedTabItem({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.activeColor,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = selected ? activeColor : AppColors.ink500;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        splashColor: activeColor.withValues(alpha: 0.08),
+        highlightColor: Colors.transparent,
+        child: Center(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                child: Icon(icon, size: 15, color: fg),
+              ),
+              const SizedBox(width: 5),
+              AnimatedDefaultTextStyle(
+                duration: const Duration(milliseconds: 200),
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                  color: selected ? AppColors.ink900 : AppColors.ink500,
+                  letterSpacing: 0.1,
+                ),
+                child: Text(label),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TypePill extends StatelessWidget {
+  final String label;
+  final Color dotColor;
+  final bool selected;
+  final Color activeBg;
+  final Color activeBorder;
+  final Color activeText;
+  final VoidCallback onTap;
+
+  const _TypePill({
+    required this.label,
+    required this.dotColor,
+    required this.selected,
+    required this.activeBg,
+    required this.activeBorder,
+    required this.activeText,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+          height: 32,
+          padding: const EdgeInsets.symmetric(horizontal: 11),
+          decoration: BoxDecoration(
+            color: selected ? activeBg : Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: selected ? activeBorder : AppColors.border,
+              width: selected ? 1.2 : 1,
+            ),
+            boxShadow: selected
+                ? [
+                    BoxShadow(
+                      color: dotColor.withValues(alpha: 0.10),
+                      blurRadius: 6,
+                      offset: const Offset(0, 2),
+                    ),
+                  ]
+                : null,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: selected ? dotColor : AppColors.ink400,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                  color: selected ? activeText : AppColors.ink700,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -4,6 +4,7 @@ import 'core/config/app_config.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/login_screen.dart';
 import 'features/auth/onboarding_company_screen.dart';
+import 'features/auth/workspace_selection_screen.dart';
 import 'features/shell/app_shell.dart';
 import 'providers/auth_provider.dart';
 
@@ -32,6 +33,8 @@ class _ApnaaErpAppState extends ConsumerState<ApnaaErpApp> {
       home = const _SplashScreen();
     } else if (!auth.isAuthenticated) {
       home = const LoginScreen();
+    } else if (auth.needsWorkspaceSelection) {
+      home = const WorkspaceSelectionScreen();
     } else if (auth.companies.isEmpty && !auth.isPlatformAdmin) {
       home = const OnboardingCompanyScreen();
     } else {

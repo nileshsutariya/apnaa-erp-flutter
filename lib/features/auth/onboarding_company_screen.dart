@@ -182,11 +182,17 @@ class _OnboardingCompanyScreenState
                     ),
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
+                      isExpanded: true,
                       value: _stateCode,
                       decoration: const InputDecoration(labelText: 'State *'),
                       items: kIndianStates
-                          .map((s) =>
-                              DropdownMenuItem(value: s.code, child: Text(s.label)))
+                          .map((s) => DropdownMenuItem(
+                                value: s.code,
+                                child: Text(
+                                  s.label,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ))
                           .toList(),
                       onChanged: (v) => setState(() => _stateCode = v ?? '24'),
                     ),

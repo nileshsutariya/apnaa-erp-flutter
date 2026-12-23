@@ -128,6 +128,26 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
   }
 }
 
+const List<String> _kShortMonths = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
+String _monthLabel(int month) {
+  final idx = (month - 1).clamp(0, 11);
+  return '${_kShortMonths[idx]} ($month)';
+}
+
 class PayrollRunsScreen extends ConsumerStatefulWidget {
   const PayrollRunsScreen({super.key});
 
@@ -157,6 +177,79 @@ class _PayrollRunsScreenState extends ConsumerState<PayrollRunsScreen> {
     }
   }
 
+  Future<int?> _pickMonth(BuildContext parentContext, int currentMonth) {
+    return showModalBottomSheet<int>(
+      context: parentContext,
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (pickerCtx) => ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(pickerCtx).size.height * 0.65,
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Select Month',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close, size: 20),
+                      onPressed: () => Navigator.pop(pickerCtx),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: 12,
+                  itemBuilder: (_, i) {
+                    final m = i + 1;
+                    final isSelected = m == currentMonth;
+                    return ListTile(
+                      title: Text(
+                        _monthLabel(m),
+                        style: TextStyle(
+                          fontWeight:
+                              isSelected ? FontWeight.w700 : FontWeight.w500,
+                          color: isSelected
+                              ? AppColors.primary
+                              : AppColors.ink900,
+                        ),
+                      ),
+                      trailing: isSelected
+                          ? const Icon(Icons.check,
+                              color: AppColors.primary, size: 20)
+                          : null,
+                      onTap: () => Navigator.pop(pickerCtx, m),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _openCreateSelectiveRun() async {
     final now = DateTime.now();
     var month = now.month;
@@ -165,8 +258,11 @@ class _PayrollRunsScreenState extends ConsumerState<PayrollRunsScreen> {
     final selected = <String>{};
     var loadingEmp = false;
     var saving = false;
+    var initialLoadStarted = false;
+    var sheetClosed = false;
 
-    Future<void> loadEligible(StateSetter setSheet) async {
+    Future<void> loadEligible(StateSetter setSheet, BuildContext sheetCtx) async {
+      if (sheetClosed || !sheetCtx.mounted) return;
       setSheet(() => loadingEmp = true);
       try {
         final raw = await ErpServices.report('/payroll-runs/eligible-employees', params: {
@@ -188,7 +284,9 @@ class _PayrollRunsScreenState extends ConsumerState<PayrollRunsScreen> {
       } catch (e) {
         if (mounted) showErpSnack(context, apiErrorMessage(e), isError: true);
       } finally {
-        setSheet(() => loadingEmp = false);
+        if (!sheetClosed && sheetCtx.mounted) {
+          setSheet(() => loadingEmp = false);
+        }
       }
     }
 
@@ -200,16 +298,22 @@ class _PayrollRunsScreenState extends ConsumerState<PayrollRunsScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheet) {
-          if (eligible.isEmpty && !loadingEmp) {
+        builder: (sheetCtx, setSheet) {
+          if (!initialLoadStarted) {
+            initialLoadStarted = true;
             WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (eligible.isEmpty && !loadingEmp) loadEligible(setSheet);
+              if (!sheetClosed && sheetCtx.mounted) {
+                loadEligible(setSheet, sheetCtx);
+              }
             });
           }
+          final viewInsets = MediaQuery.of(sheetCtx).viewInsets.bottom;
+          final availableHeight =
+              MediaQuery.of(sheetCtx).size.height - viewInsets;
           return Padding(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + viewInsets),
             child: SizedBox(
-              height: MediaQuery.of(ctx).size.height * 0.72,
+              height: (availableHeight * 0.72).clamp(260.0, availableHeight),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -219,22 +323,38 @@ class _PayrollRunsScreenState extends ConsumerState<PayrollRunsScreen> {
                   Row(
                     children: [
                       Expanded(
-                        child: DropdownButtonFormField<int>(
-                          value: month,
-                          decoration: const InputDecoration(
-                              labelText: 'Month', isDense: true),
-                          items: List.generate(
-                            12,
-                            (i) => DropdownMenuItem(
-                              value: i + 1,
-                              child: Text('Month ${i + 1}'),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () async {
+                            final picked = await _pickMonth(sheetCtx, month);
+                            if (picked == null ||
+                                picked == month ||
+                                sheetClosed ||
+                                !sheetCtx.mounted) {
+                              return;
+                            }
+                            setSheet(() => month = picked);
+                            loadEligible(setSheet, sheetCtx);
+                          },
+                          child: InputDecorator(
+                            decoration: const InputDecoration(
+                              labelText: 'Month',
+                              isDense: true,
+                              suffixIcon: Icon(
+                                Icons.keyboard_arrow_down,
+                                size: 20,
+                                color: AppColors.ink500,
+                              ),
+                            ),
+                            child: Text(
+                              _monthLabel(month),
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                color: AppColors.ink900,
+                              ),
                             ),
                           ),
-                          onChanged: (v) {
-                            if (v == null) return;
-                            setSheet(() => month = v);
-                            loadEligible(setSheet);
-                          },
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -252,7 +372,7 @@ class _PayrollRunsScreenState extends ConsumerState<PayrollRunsScreen> {
                           onChanged: (v) {
                             if (v == null) return;
                             setSheet(() => year = v);
-                            loadEligible(setSheet);
+                            loadEligible(setSheet, sheetCtx);
                           },
                         ),
                       ),
@@ -321,7 +441,9 @@ class _PayrollRunsScreenState extends ConsumerState<PayrollRunsScreen> {
                                     isError: true);
                               }
                             } finally {
-                              setSheet(() => saving = false);
+                              if (!sheetClosed && sheetCtx.mounted) {
+                                setSheet(() => saving = false);
+                              }
                             }
                           },
                     child: Text(
@@ -337,6 +459,7 @@ class _PayrollRunsScreenState extends ConsumerState<PayrollRunsScreen> {
         },
       ),
     );
+    sheetClosed = true;
   }
 
   @override
