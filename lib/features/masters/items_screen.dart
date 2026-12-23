@@ -167,7 +167,9 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
   final _purchaseRateCtrl = TextEditingController(text: '0');
   final _gstCtrl = TextEditingController(text: '18');
   final _cessCtrl = TextEditingController(text: '0');
+  final _minStockCtrl = TextEditingController(text: '0');
   final _reorderCtrl = TextEditingController(text: '0');
+  final _maxStockCtrl = TextEditingController(text: '0');
 
   String _itemType = 'goods';
   String _stockMgmt = 'normal';
@@ -195,7 +197,9 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
       _purchaseRateCtrl.text = (e['standard_purchase_rate'] ?? 0).toString();
       _gstCtrl.text = (e['gst_rate'] ?? 18).toString();
       _cessCtrl.text = (e['cess_rate'] ?? 0).toString();
+      _minStockCtrl.text = (e['min_stock_level'] ?? 0).toString();
       _reorderCtrl.text = (e['reorder_level'] ?? 0).toString();
+      _maxStockCtrl.text = (e['max_stock_level'] ?? 0).toString();
       _itemType = e['item_type']?.toString() ?? 'goods';
       _stockMgmt = e['stock_management_type']?.toString() ?? 'normal';
       _costingMethod = e['costing_method']?.toString() ?? 'weighted_average';
@@ -220,7 +224,9 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
     _purchaseRateCtrl.dispose();
     _gstCtrl.dispose();
     _cessCtrl.dispose();
+    _minStockCtrl.dispose();
     _reorderCtrl.dispose();
+    _maxStockCtrl.dispose();
     super.dispose();
   }
 
@@ -238,11 +244,16 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
       showErpSnack(context, ruleErr, isError: true);
       return;
     }
+    final minQty = double.tryParse(_minStockCtrl.text) ?? 0;
     final reorderQty = double.tryParse(_reorderCtrl.text) ?? 0;
-    if (!_baseUnitAllowDecimal && !ErpValidators.isWholeNumber(reorderQty)) {
+    final maxQty = double.tryParse(_maxStockCtrl.text) ?? 0;
+    if (!_baseUnitAllowDecimal &&
+        (!ErpValidators.isWholeNumber(minQty) ||
+            !ErpValidators.isWholeNumber(reorderQty) ||
+            !ErpValidators.isWholeNumber(maxQty))) {
       showErpSnack(
         context,
-        'Reorder level must be a whole number for the selected base unit.',
+        'Min, Reorder/Alert & Max stock quantities must be whole numbers for the selected base unit.',
         isError: true,
       );
       return;
@@ -263,7 +274,9 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
         'standard_purchase_rate': double.tryParse(_purchaseRateCtrl.text) ?? 0,
         'gst_rate': gst,
         'cess_rate': cess,
-        'reorder_level': double.tryParse(_reorderCtrl.text) ?? 0,
+        'min_stock_level': minQty,
+        'reorder_level': reorderQty,
+        'max_stock_level': maxQty,
         'track_inventory': _itemType == 'goods' ? _trackInventory : false,
         'stock_management_type': _itemType == 'goods' ? _stockMgmt : 'normal',
         'track_batch': _stockMgmt == 'batch' || _stockMgmt == 'lot',
@@ -467,21 +480,71 @@ class _ItemFormScreenState extends State<ItemFormScreen> {
                             () => _costingMethod = v ?? 'weighted_average'),
                       ),
                       const SizedBox(height: 10),
-                      TextFormField(
-                        key: ValueKey('reorder-$_baseUnitId-$_baseUnitAllowDecimal'),
-                        controller: _reorderCtrl,
-                        keyboardType: TextInputType.numberWithOptions(
-                          decimal: _baseUnitAllowDecimal,
-                        ),
-                        inputFormatters: [
-                          _baseUnitAllowDecimal
-                              ? FilteringTextInputFormatter.allow(
-                                  RegExp(r'^\d*\.?\d{0,3}'),
-                                )
-                              : FilteringTextInputFormatter.digitsOnly,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              key: ValueKey('min-$_baseUnitId-$_baseUnitAllowDecimal'),
+                              controller: _minStockCtrl,
+                              keyboardType: TextInputType.numberWithOptions(
+                                decimal: _baseUnitAllowDecimal,
+                              ),
+                              inputFormatters: [
+                                _baseUnitAllowDecimal
+                                    ? FilteringTextInputFormatter.allow(
+                                        RegExp(r'^\d*\.?\d{0,3}'),
+                                      )
+                                    : FilteringTextInputFormatter.digitsOnly,
+                              ],
+                              decoration: const InputDecoration(
+                                labelText: 'Min Qty',
+                                isDense: true,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextFormField(
+                              key: ValueKey('reorder-$_baseUnitId-$_baseUnitAllowDecimal'),
+                              controller: _reorderCtrl,
+                              keyboardType: TextInputType.numberWithOptions(
+                                decimal: _baseUnitAllowDecimal,
+                              ),
+                              inputFormatters: [
+                                _baseUnitAllowDecimal
+                                    ? FilteringTextInputFormatter.allow(
+                                        RegExp(r'^\d*\.?\d{0,3}'),
+                                      )
+                                    : FilteringTextInputFormatter.digitsOnly,
+                              ],
+                              decoration: const InputDecoration(
+                                labelText: 'Alert Qty',
+                                isDense: true,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextFormField(
+                              key: ValueKey('max-$_baseUnitId-$_baseUnitAllowDecimal'),
+                              controller: _maxStockCtrl,
+                              keyboardType: TextInputType.numberWithOptions(
+                                decimal: _baseUnitAllowDecimal,
+                              ),
+                              inputFormatters: [
+                                _baseUnitAllowDecimal
+                                    ? FilteringTextInputFormatter.allow(
+                                        RegExp(r'^\d*\.?\d{0,3}'),
+                                      )
+                                    : FilteringTextInputFormatter.digitsOnly,
+                              ],
+                              decoration: const InputDecoration(
+                                labelText: 'Max Qty',
+                                isDense: true,
+                              ),
+                            ),
+                          ),
                         ],
-                        decoration:
-                            const InputDecoration(labelText: 'Reorder Level'),
                       ),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,

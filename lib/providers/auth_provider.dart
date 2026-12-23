@@ -58,6 +58,12 @@ class AuthState {
     return null;
   }
 
+  bool get dualGstModeEnabled {
+    final s = activeCompany?['settings'];
+    if (s is Map) return s['enable_dual_gst_mode'] == true;
+    return false;
+  }
+
   String get workspaceKey => '${activeCompanyId ?? ''}-${activeFinancialYearId ?? ''}';
 
   String get defaultDocDate {
@@ -405,6 +411,15 @@ class AuthNotifier extends StateNotifier<AuthState> {
   Future<void> selectFinancialYear(String fyId) async {
     await SessionStorage.setFinancialYearId(fyId);
     state = state.copyWith(activeFinancialYearId: fyId);
+  }
+
+  void updateActiveCompany(Map<String, dynamic> updated) {
+    final id = updated['id']?.toString();
+    if (id == null) return;
+    final next = state.companies
+        .map((c) => c['id']?.toString() == id ? updated : c)
+        .toList();
+    state = state.copyWith(companies: next);
   }
 
   Future<void> selectTenant(String tenantId) async {

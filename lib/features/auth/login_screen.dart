@@ -4,6 +4,7 @@ import '../../core/network/api_client.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/validators/erp_validators.dart';
 import '../../providers/auth_provider.dart';
+import '../../widgets/brand_logo.dart';
 import '../../widgets/ui_kit.dart';
 import 'signup_screen.dart';
 
@@ -56,17 +57,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Container(
-                    padding: const EdgeInsets.all(14),
+                    padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [AppColors.primary, AppColors.primaryDark],
-                      ),
+                      color: const Color(0xFF0F172A),
                       borderRadius: BorderRadius.circular(18),
                     ),
                     child: const Row(
                       children: [
-                        Icon(Icons.account_balance_wallet_rounded,
-                            color: Colors.white, size: 32),
+                        ApnaaBrandMark(size: 40),
                         SizedBox(width: 12),
                         Expanded(
                           child: Column(
@@ -78,12 +76,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                   color: Colors.white,
                                   fontSize: 20,
                                   fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.3,
                                 ),
                               ),
                               Text(
                                 'GST Accounting, Inventory & Business Suite',
                                 style: TextStyle(
-                                  color: Color(0xFFDBEAFE),
+                                  color: Color(0xFF94A3B8),
                                   fontSize: 12,
                                 ),
                               ),

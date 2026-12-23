@@ -177,6 +177,33 @@ class _SalesInvoiceFormScreenState
     } catch (_) {}
   }
 
+  Map<String, dynamic>? get _selectedSeries {
+    for (final s in _seriesList) {
+      if (s['id']?.toString() == _seriesId) return s;
+    }
+    return null;
+  }
+
+  bool get _isGstEnabled {
+    final dualEnabled = ref.read(authProvider).dualGstModeEnabled;
+    if (!dualEnabled) return true;
+    final s = _selectedSeries;
+    if (s != null) return s['is_gst'] != false;
+    return widget.existing?['is_gst'] != false;
+  }
+
+  bool get _includeInGstReports {
+    final dualEnabled = ref.read(authProvider).dualGstModeEnabled;
+    if (!dualEnabled) return true;
+    final s = _selectedSeries;
+    if (s != null) {
+      return s.containsKey('include_in_gst_reports')
+          ? s['include_in_gst_reports'] != false
+          : _isGstEnabled;
+    }
+    return _isGstEnabled;
+  }
+
   ({
     double taxable,
     double totalGst,
@@ -186,12 +213,13 @@ class _SalesInvoiceFormScreenState
     double roundOff,
     double grandTotal,
   }) _computeSummary() {
+    final isGst = _isGstEnabled;
     final compState = ref.read(authProvider).activeCompany?['state_code']?.toString();
     final isInterstate =
         compState != null && compState.isNotEmpty && compState != _posStateCode;
 
     final rawTaxable = _lines.fold(0.0, (s, l) => s + l.taxableAmount);
-    final rawGst = _lines.fold(0.0, (s, l) => s + l.gstAmount);
+    final rawGst = isGst ? _lines.fold(0.0, (s, l) => s + l.gstAmount) : 0.0;
 
     final bVal = double.tryParse(_discBeforeCtrl.text) ?? 0;
     final bDisc = _discBeforeType == 'percent' ? rawTaxable * bVal / 100 : bVal;
@@ -282,7 +310,9 @@ class _SalesInvoiceFormScreenState
         if (_salesOrderId != null) 'sales_order_id': _salesOrderId,
         'godown_id': _godownId,
         'place_of_supply_state_code': _posStateCode,
-        'invoice_type': _invoiceType,
+        'invoice_type': _isGstEnabled ? _invoiceType : 'bill_of_supply',
+        'is_gst': _isGstEnabled,
+        'include_in_gst_reports': _includeInGstReports,
         'discount_before_tax_type': _discBeforeType,
         'discount_before_tax_value': double.tryParse(_discBeforeCtrl.text) ?? 0,
         'discount_after_tax_type': _discAfterType,
@@ -304,7 +334,11 @@ class _SalesInvoiceFormScreenState
             : const [],
         'auto_post': autoPost || _isPaymentReceived,
         'items': active
-            .map((l) => l.toPayload(godownId: _godownId, includePricing: true))
+            .map((l) {
+              final p = l.toPayload(godownId: _godownId, includePricing: true);
+              if (!_isGstEnabled) p['gst_rate'] = 0;
+              return p;
+            })
             .toList(),
       };
 
@@ -370,6 +404,7 @@ class _SalesInvoiceFormScreenState
                           : null,
                       decoration: const InputDecoration(labelText: 'Voucher Series *'),
                       items: _seriesList
+<<<<<<< HEAD
                           .map((s) => DropdownMenuItem(
                                 value: s['id'].toString(),
                                 child: Text(
@@ -377,6 +412,18 @@ class _SalesInvoiceFormScreenState
                                   overflow: TextOverflow.ellipsis,
                                 ),
                               ))
+=======
+                          .map((s) {
+                            final dual = ref.read(authProvider).dualGstModeEnabled;
+                            final tag = dual
+                                ? (s['is_gst'] == false ? ' [Non-GST]' : ' [GST]')
+                                : '';
+                            return DropdownMenuItem(
+                              value: s['id'].toString(),
+                              child: Text('${s['name']} (${s['prefix']})$tag'),
+                            );
+                          })
+>>>>>>> 2674bc2e7317e9114de8588c1ed3a5bb4c544a60
                           .toList(),
                       onChanged: (v) => setState(() => _seriesId = v ?? ''),
                     ),
@@ -527,6 +574,7 @@ class _SalesInvoiceFormScreenState
               defaultGodownId: _godownId,
               defaultGodownLabel: _godownLabel,
               partyId: _partyId,
+              disableGst: !_isGstEnabled,
               onChanged: () => setState(() {}),
             ),
             const SizedBox(height: 14),

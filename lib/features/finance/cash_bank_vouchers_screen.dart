@@ -394,6 +394,8 @@ class _CashBankVoucherFormScreenState
   final _amountCtrl = TextEditingController();
   final _refCtrl = TextEditingController();
   final _narrationCtrl = TextEditingController();
+  final _taxRateCtrl = TextEditingController();
+  final _taxAmtCtrl = TextEditingController();
 
   List<Map<String, dynamic>> _seriesList = const [];
   List<Map<String, dynamic>> _openBills = const [];
@@ -409,6 +411,9 @@ class _CashBankVoucherFormScreenState
   String _contraAccId = '';
   String _contraAccLabel = '';
   String _paymentMode = 'cash';
+  String _taxType = 'none'; // none | tds | tcs
+  String _taxAccId = '';
+  String _taxAccLabel = '';
   bool _autoPost = true;
   bool _saving = false;
 
@@ -433,6 +438,11 @@ class _CashBankVoucherFormScreenState
     _amountCtrl.text = e?['amount']?.toString() ?? '';
     _refCtrl.text = e?['reference_no']?.toString() ?? '';
     _narrationCtrl.text = e?['narration']?.toString() ?? '';
+    _taxType = e?['tax_deduction_type']?.toString() ?? 'none';
+    _taxAccId = e?['tax_deduction_account_id']?.toString() ?? '';
+    _taxAccLabel = e?['tax_deduction_account']?['name']?.toString() ?? '';
+    _taxRateCtrl.text = e?['tax_deduction_rate']?.toString() ?? '';
+    _taxAmtCtrl.text = e?['tax_deduction_amount']?.toString() ?? '';
     _loadSeries();
     if (_partyId.isNotEmpty && _voucherType != 'contra') _loadOpenBills();
   }
@@ -442,6 +452,8 @@ class _CashBankVoucherFormScreenState
     _amountCtrl.dispose();
     _refCtrl.dispose();
     _narrationCtrl.dispose();
+    _taxRateCtrl.dispose();
+    _taxAmtCtrl.dispose();
     super.dispose();
   }
 
@@ -493,8 +505,16 @@ class _CashBankVoucherFormScreenState
     }
 
     final amt = double.tryParse(_amountCtrl.text) ?? 0;
+    final hasTax = _voucherType != 'contra' && _taxType != 'none';
+    final taxAmt = hasTax ? (double.tryParse(_taxAmtCtrl.text) ?? 0) : 0.0;
+    final taxRate = hasTax ? (double.tryParse(_taxRateCtrl.text) ?? 0) : 0.0;
+    if (hasTax && taxAmt > 0 && _taxAccId.isEmpty) {
+      showErpSnack(context, 'Select TDS / TCS ledger account.', isError: true);
+      return;
+    }
+    final settlementTotal = hasTax ? (amt + taxAmt) : amt;
     final allocErr = ErpValidators.validateVoucherAllocations(
-      voucherAmount: amt,
+      voucherAmount: settlementTotal,
       allocationAmounts: _allocMap.values.toList(),
     );
     if (allocErr != null) {
@@ -530,6 +550,10 @@ class _CashBankVoucherFormScreenState
         'reference_no':
             _refCtrl.text.trim().isEmpty ? null : _refCtrl.text.trim(),
         'amount': amt,
+        'tax_deduction_type': hasTax ? _taxType : 'none',
+        'tax_deduction_account_id': hasTax && taxAmt > 0 ? _taxAccId : null,
+        'tax_deduction_rate': hasTax && taxRate > 0 ? taxRate : null,
+        'tax_deduction_amount': hasTax && taxAmt > 0 ? taxAmt : null,
         'narration': _narrationCtrl.text.trim().isEmpty
             ? null
             : _narrationCtrl.text.trim(),
@@ -705,6 +729,92 @@ class _CashBankVoucherFormScreenState
                       decoration: const InputDecoration(
                           labelText: 'Reference / Cheque / UTR #'),
                     ),
+                    if (_voucherType != 'contra') ...[
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        value: _taxType,
+                        decoration: const InputDecoration(
+                          labelText: 'TDS / TCS Deduction (Optional)',
+                        ),
+                        items: const [
+                          DropdownMenuItem(value: 'none', child: Text('None')),
+                          DropdownMenuItem(
+                              value: 'tds', child: Text('TDS (Tax Deducted at Source)')),
+                          DropdownMenuItem(
+                              value: 'tcs', child: Text('TCS (Tax Collected at Source)')),
+                        ],
+                        onChanged: (v) => setState(() {
+                          _taxType = v ?? 'none';
+                          if (_taxType == 'none') {
+                            _taxAccId = '';
+                            _taxAccLabel = '';
+                            _taxRateCtrl.clear();
+                            _taxAmtCtrl.clear();
+                          }
+                        }),
+                      ),
+                      if (_taxType != 'none') ...[
+                        const SizedBox(height: 10),
+                        AsyncPickerField(
+                          label: '${_taxType.toUpperCase()} Ledger Account *',
+                          valueId: _taxAccId,
+                          valueLabel: _taxAccLabel,
+                          fetchOptions: (q) => MasterPickers.accounts(q),
+                          onSelected: (opt) => setState(() {
+                            _taxAccId = opt.id;
+                            _taxAccLabel = opt.label;
+                          }),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextFormField(
+                                controller: _taxRateCtrl,
+                                keyboardType: const TextInputType.numberWithOptions(
+                                    decimal: true),
+                                decoration: InputDecoration(
+                                  labelText: '${_taxType.toUpperCase()} %',
+                                ),
+                                onChanged: (v) {
+                                  final r = double.tryParse(v) ?? 0;
+                                  final net = double.tryParse(_amountCtrl.text) ?? 0;
+                                  if (r > 0 && r < 100 && net > 0) {
+                                    final calc = net * r / (100 - r);
+                                    _taxAmtCtrl.text = calc.toStringAsFixed(2);
+                                    setState(() {});
+                                  }
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: TextFormField(
+                                controller: _taxAmtCtrl,
+                                keyboardType: const TextInputType.numberWithOptions(
+                                    decimal: true),
+                                decoration: InputDecoration(
+                                  labelText: '${_taxType.toUpperCase()} Amount (₹) *',
+                                ),
+                                onChanged: (_) => setState(() {}),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            'Total Settlement: ${ErpFormat.currency(voucherAmt + (double.tryParse(_taxAmtCtrl.text) ?? 0))}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
                     const SizedBox(height: 12),
                     TextFormField(
                       controller: _narrationCtrl,
