@@ -7,11 +7,24 @@ import 'features/auth/onboarding_company_screen.dart';
 import 'features/shell/app_shell.dart';
 import 'providers/auth_provider.dart';
 
-class ApnaaErpApp extends ConsumerWidget {
+class ApnaaErpApp extends ConsumerStatefulWidget {
   const ApnaaErpApp({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ApnaaErpApp> createState() => _ApnaaErpAppState();
+}
+
+class _ApnaaErpAppState extends ConsumerState<ApnaaErpApp> {
+  final _navigatorKey = GlobalKey<NavigatorState>();
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen<AuthState>(authProvider, (prev, next) {
+      if (prev?.user != null && next.user == null) {
+        _navigatorKey.currentState?.popUntil((route) => route.isFirst);
+      }
+    });
+
     final auth = ref.watch(authProvider);
 
     Widget home;
@@ -26,6 +39,7 @@ class ApnaaErpApp extends ConsumerWidget {
     }
 
     return MaterialApp(
+      navigatorKey: _navigatorKey,
       title: AppConfig.appName,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),

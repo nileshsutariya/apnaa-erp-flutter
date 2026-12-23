@@ -404,15 +404,6 @@ class _SalesInvoiceFormScreenState
                           : null,
                       decoration: const InputDecoration(labelText: 'Voucher Series *'),
                       items: _seriesList
-<<<<<<< HEAD
-                          .map((s) => DropdownMenuItem(
-                                value: s['id'].toString(),
-                                child: Text(
-                                  '${s['name']} (${s['prefix']})',
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ))
-=======
                           .map((s) {
                             final dual = ref.read(authProvider).dualGstModeEnabled;
                             final tag = dual
@@ -420,10 +411,12 @@ class _SalesInvoiceFormScreenState
                                 : '';
                             return DropdownMenuItem(
                               value: s['id'].toString(),
-                              child: Text('${s['name']} (${s['prefix']})$tag'),
+                              child: Text(
+                                '${s['name']} (${s['prefix']})$tag',
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             );
                           })
->>>>>>> 2674bc2e7317e9114de8588c1ed3a5bb4c544a60
                           .toList(),
                       onChanged: (v) => setState(() => _seriesId = v ?? ''),
                     ),
