@@ -250,6 +250,42 @@ class _PayrollRunsScreenState extends ConsumerState<PayrollRunsScreen> {
     );
   }
 
+  List<Map<String, dynamic>> _extractEligibleEmployees(dynamic raw) {
+    List<Map<String, dynamic>> toList(dynamic candidate) {
+      if (candidate is List) {
+        return candidate
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+      }
+      return const [];
+    }
+
+    if (raw is List) return toList(raw);
+    if (raw is Map) {
+      const listKeys = [
+        'employees',
+        'eligible_employees',
+        'eligible',
+        'rows',
+        'items',
+        'data',
+      ];
+      for (final key in listKeys) {
+        final v = raw[key];
+        if (v is List) return toList(v);
+      }
+      final nested = raw['data'];
+      if (nested is Map) {
+        for (final key in listKeys) {
+          final v = nested[key];
+          if (v is List) return toList(v);
+        }
+      }
+    }
+    return const [];
+  }
+
   Future<void> _openCreateSelectiveRun() async {
     final now = DateTime.now();
     var month = now.month;
@@ -257,34 +293,46 @@ class _PayrollRunsScreenState extends ConsumerState<PayrollRunsScreen> {
     List<Map<String, dynamic>> eligible = const [];
     final selected = <String>{};
     var loadingEmp = false;
+    String? loadError;
     var saving = false;
     var initialLoadStarted = false;
     var sheetClosed = false;
+    var loadRequestId = 0;
 
     Future<void> loadEligible(StateSetter setSheet, BuildContext sheetCtx) async {
       if (sheetClosed || !sheetCtx.mounted) return;
-      setSheet(() => loadingEmp = true);
+      final requestId = ++loadRequestId;
+      setSheet(() {
+        loadingEmp = true;
+        loadError = null;
+        eligible = const [];
+        selected.clear();
+      });
       try {
         final raw = await ErpServices.report('/payroll-runs/eligible-employees', params: {
           'period_month': month,
           'period_year': year,
         });
-        final list = ApiClient.extractList(raw)
-            .whereType<Map>()
-            .map((e) => Map<String, dynamic>.from(e))
-            .toList();
+        if (requestId != loadRequestId || sheetClosed || !sheetCtx.mounted) {
+          return;
+        }
+        final list = _extractEligibleEmployees(raw);
         eligible = list;
         selected
           ..clear()
           ..addAll(
             list
                 .where((e) => e['already_processed'] != true)
-                .map((e) => e['id'].toString()),
+                .map((e) => (e['id'] ?? e['employee_id'])?.toString() ?? '')
+                .where((id) => id.isNotEmpty),
           );
       } catch (e) {
-        if (mounted) showErpSnack(context, apiErrorMessage(e), isError: true);
+        if (requestId != loadRequestId || sheetClosed || !sheetCtx.mounted) {
+          return;
+        }
+        loadError = apiErrorMessage(e, 'Failed to load eligible employees.');
       } finally {
-        if (!sheetClosed && sheetCtx.mounted) {
+        if (requestId == loadRequestId && !sheetClosed && sheetCtx.mounted) {
           setSheet(() => loadingEmp = false);
         }
       }
@@ -370,7 +418,7 @@ class _PayrollRunsScreenState extends ConsumerState<PayrollRunsScreen> {
                                   ))
                               .toList(),
                           onChanged: (v) {
-                            if (v == null) return;
+                            if (v == null || v == year) return;
                             setSheet(() => year = v);
                             loadEligible(setSheet, sheetCtx);
                           },
@@ -382,39 +430,71 @@ class _PayrollRunsScreenState extends ConsumerState<PayrollRunsScreen> {
                   Expanded(
                     child: loadingEmp
                         ? const Center(child: CircularProgressIndicator())
-                        : eligible.isEmpty
-                            ? const Center(
-                                child: Text('No eligible employees for this period.'))
-                            : ListView(
-                                children: eligible.map((emp) {
-                                  final eid = emp['id'].toString();
-                                  final already = emp['already_processed'] == true;
-                                  return CheckboxListTile(
-                                    value: selected.contains(eid),
-                                    onChanged: already
-                                        ? null
-                                        : (checked) => setSheet(() {
-                                              if (checked == true) {
-                                                selected.add(eid);
-                                              } else {
-                                                selected.remove(eid);
-                                              }
-                                            }),
-                                    title: Text(emp['name']?.toString() ?? ''),
-                                    subtitle: Text(
-                                      already
-                                          ? 'Already processed in another run'
-                                          : (emp['designation']?.toString() ?? 'Staff'),
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: already
-                                            ? AppColors.amber700
-                                            : AppColors.ink500,
+                        : loadError != null
+                            ? Center(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      loadError!,
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        color: AppColors.rose600,
+                                        fontSize: 13,
                                       ),
                                     ),
-                                  );
-                                }).toList(),
-                              ),
+                                    const SizedBox(height: 10),
+                                    OutlinedButton(
+                                      onPressed: () =>
+                                          loadEligible(setSheet, sheetCtx),
+                                      child: const Text('Retry'),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            : eligible.isEmpty
+                                ? Center(
+                                    child: Text(
+                                      'No eligible employees for ${_monthLabel(month)} $year.',
+                                    ),
+                                  )
+                                : ListView(
+                                    children: eligible.map((emp) {
+                                      final eid = (emp['id'] ?? emp['employee_id'])
+                                              ?.toString() ??
+                                          '';
+                                      final already =
+                                          emp['already_processed'] == true;
+                                      return CheckboxListTile(
+                                        value: selected.contains(eid),
+                                        onChanged: already || eid.isEmpty
+                                            ? null
+                                            : (checked) => setSheet(() {
+                                                  if (checked == true) {
+                                                    selected.add(eid);
+                                                  } else {
+                                                    selected.remove(eid);
+                                                  }
+                                                }),
+                                        title: Text(
+                                          (emp['name'] ?? emp['full_name'] ?? '')
+                                              .toString(),
+                                        ),
+                                        subtitle: Text(
+                                          already
+                                              ? 'Already processed in another run'
+                                              : (emp['designation']?.toString() ??
+                                                  'Staff'),
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: already
+                                                ? AppColors.amber700
+                                                : AppColors.ink500,
+                                          ),
+                                        ),
+                                      );
+                                    }).toList(),
+                                  ),
                   ),
                   ElevatedButton(
                     onPressed: saving || selected.isEmpty
