@@ -27,25 +27,50 @@ class SalesOrderPdfBuilder {
 
   static final NumberFormat _qtyFormat = NumberFormat('#,##,##0.##', 'en_IN');
 
-  /// Generates the A4 Sales Order PDF bytes and opens the system print/preview dialog.
+  /// Generates the A4 PDF bytes using the Sales Order format and opens the system print/preview dialog.
   static Future<void> printSalesOrder({
     required Map<String, dynamic> doc,
     required Map<String, dynamic>? company,
+    String documentTitle = 'SALES ORDER',
+    String partyLabel = 'CUSTOMER',
+    String? fileNamePrefix,
   }) async {
-    final docNo = _clean(doc['doc_no'], fallback: 'sales-order')
+    final normalizedTitle = documentTitle.trim().isEmpty
+        ? 'SALES ORDER'
+        : documentTitle.trim().toUpperCase();
+    final defaultPrefix = normalizedTitle
+        .replaceAll(RegExp(r'[^a-zA-Z0-9]+'), '_')
+        .replaceAll(RegExp(r'^_+|_+$'), '');
+    final prefix = (fileNamePrefix != null && fileNamePrefix.trim().isNotEmpty)
+        ? fileNamePrefix.trim()
+        : (defaultPrefix.isEmpty ? 'Sales_Order' : defaultPrefix);
+    final docNo = _clean(doc['doc_no'], fallback: prefix.toLowerCase())
         .replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
-    final bytes = await buildPdfBytes(doc: doc, company: company);
+    final bytes = await buildPdfBytes(
+      doc: doc,
+      company: company,
+      documentTitle: normalizedTitle,
+      partyLabel: partyLabel,
+    );
     await Printing.layoutPdf(
-      name: 'Sales_Order_$docNo.pdf',
+      name: '${prefix}_$docNo.pdf',
       onLayout: (_) async => bytes,
     );
   }
 
-  /// Builds the A4 Sales Order PDF matching the standard printed format.
+  /// Builds the A4 PDF matching the standard Sales Order printed format.
   static Future<Uint8List> buildPdfBytes({
     required Map<String, dynamic> doc,
     required Map<String, dynamic>? company,
+    String documentTitle = 'SALES ORDER',
+    String partyLabel = 'CUSTOMER',
   }) async {
+    final displayTitle = documentTitle.trim().isEmpty
+        ? 'SALES ORDER'
+        : documentTitle.trim().toUpperCase();
+    final displayPartyLabel = partyLabel.trim().isEmpty
+        ? 'CUSTOMER'
+        : partyLabel.trim().toUpperCase();
     pw.Font baseFont = pw.Font.helvetica();
     pw.Font boldFont = pw.Font.helveticaBold();
     pw.Font italicFont = pw.Font.helveticaOblique();
@@ -196,12 +221,21 @@ class SalesOrderPdfBuilder {
       final item = _asMap(line['item']);
       final unit = _asMap(line['unit']);
 
-      final desc = _firstNonEmpty([
+      final rawDesc = _firstNonEmpty([
         line['description'],
         item['name'],
         line['item_name'],
         'Item',
       ]);
+      final serials = (line['serial_numbers'] is List)
+          ? (line['serial_numbers'] as List).join(', ')
+          : '';
+      final batch = _firstNonEmpty([line['batch_no']]);
+      final trackInfo = [
+        if (batch.isNotEmpty) 'Batch: $batch',
+        if (serials.isNotEmpty) 'SN: $serials',
+      ].join(' | ');
+      final desc = trackInfo.isNotEmpty ? '$rawDesc\n$trackInfo' : rawDesc;
       final hsn = _firstNonEmpty([
         line['hsn_sac_code'],
         line['hsn_code'],
@@ -344,11 +378,12 @@ class SalesOrderPdfBuilder {
     ]);
 
     // ---- Declaration ----
+    final isOrder = displayTitle.contains('ORDER');
     final declaration = _firstNonEmpty([
       doc['declaration'],
       settings['declaration'],
       company?['declaration'],
-      'We declare that this order shows the actual price of the goods/services described and that all particulars are true and correct.',
+      'We declare that this ${isOrder ? 'order' : 'document'} shows the actual price of the goods/services described and that all particulars are true and correct.',
     ]);
 
     // ---- Authorized Signatory image (optional URL or base64 data URI) ----
@@ -390,7 +425,7 @@ class SalesOrderPdfBuilder {
     );
 
     final pdf = pw.Document(
-      title: 'Sales Order $docNo',
+      title: '$displayTitle $docNo',
       author: companyName,
       theme: theme,
     );
@@ -459,12 +494,13 @@ class SalesOrderPdfBuilder {
                       pw.Expanded(
                         child: pw.Center(
                           child: pw.Text(
-                            'SALES ORDER',
+                            displayTitle,
+                            textAlign: pw.TextAlign.center,
                             style: pw.TextStyle(
-                              fontSize: 11.5,
+                              fontSize: displayTitle.length > 18 ? 9.5 : 11.5,
                               fontWeight: pw.FontWeight.bold,
                               color: _ink900,
-                              letterSpacing: 0.8,
+                              letterSpacing: 0.6,
                             ),
                           ),
                         ),
@@ -650,9 +686,9 @@ class SalesOrderPdfBuilder {
                               pw.Expanded(
                                 child: _metaCell(
                                   label: 'TYPE',
-                                  value: 'SALES ORDER',
+                                  value: displayTitle,
                                   labelStyle: labelStyle,
-                                  valueStyle: monoStyle.copyWith(fontSize: 8),
+                                  valueStyle: monoStyle.copyWith(fontSize: 7.5),
                                 ),
                               ),
                             ],
@@ -688,7 +724,7 @@ class SalesOrderPdfBuilder {
                           child: pw.Column(
                             crossAxisAlignment: pw.CrossAxisAlignment.start,
                             children: [
-                              pw.Text('CUSTOMER', style: labelStyle),
+                              pw.Text(displayPartyLabel, style: labelStyle),
                               pw.SizedBox(height: 2),
                               pw.Text(
                                 customerName,
