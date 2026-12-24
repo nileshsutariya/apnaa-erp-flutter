@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import '../../core/network/api_client.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
@@ -304,6 +305,9 @@ class _ReportViewerScreen extends StatefulWidget {
 }
 
 class _ReportViewerScreenState extends State<_ReportViewerScreen> {
+  static final NumberFormat _tbAmountFormat =
+      NumberFormat('#,##,##0.00', 'en_IN');
+
   dynamic _data;
   bool _loading = true;
   String? _error;
@@ -354,10 +358,123 @@ class _ReportViewerScreenState extends State<_ReportViewerScreen> {
     return const [];
   }
 
+  String _pickText(Map<String, dynamic> row, List<String> keys) {
+    for (final k in keys) {
+      final v = row[k];
+      if (v != null) {
+        final s = v.toString().trim();
+        if (s.isNotEmpty && s.toLowerCase() != 'null') return s;
+      }
+    }
+    return '—';
+  }
+
+  double? _pickNumber(Map<String, dynamic> row, List<String> keys) {
+    for (final k in keys) {
+      final v = row[k];
+      if (v == null) continue;
+      if (v is num) return v.toDouble();
+      final s = v.toString().replaceAll(',', '').trim();
+      if (s.isEmpty || s.toLowerCase() == 'null') continue;
+      final parsed = double.tryParse(s);
+      if (parsed != null) return parsed;
+    }
+    return null;
+  }
+
+  String _formatTbAmount(double? value) => _tbAmountFormat.format(value ?? 0);
+
+  Widget _buildTrialBalanceRowCard(Map<String, dynamic> r) {
+    final accountName = _pickText(
+      r,
+      const ['account_name', 'name', 'account', 'ledger_name', 'title'],
+    );
+    final group = _pickText(
+      r,
+      const [
+        'group',
+        'group_name',
+        'account_group',
+        'category',
+        'type',
+        'account_type',
+        'parent_group',
+      ],
+    );
+    final debit = _pickNumber(
+      r,
+      const ['debit', 'debit_total', 'total_debit', 'dr', 'closing_debit'],
+    );
+    final credit = _pickNumber(
+      r,
+      const ['credit', 'credit_total', 'total_credit', 'cr', 'closing_credit'],
+    );
+    final netBalance = _pickNumber(
+          r,
+          const ['net_balance', 'balance', 'closing_balance', 'net'],
+        ) ??
+        ((debit ?? 0) - (credit ?? 0));
+
+    final netColor = netBalance < 0 ? AppColors.rose600 : AppColors.emerald600;
+
+    final fields = <({String label, String value, Color? valueColor})>[
+      (label: 'Account Name', value: accountName, valueColor: null),
+      (label: 'Group', value: group, valueColor: null),
+      (label: 'Debit', value: _formatTbAmount(debit), valueColor: null),
+      (label: 'Credit', value: _formatTbAmount(credit), valueColor: null),
+      (
+        label: 'Net Balance',
+        value: _formatTbAmount(netBalance),
+        valueColor: netColor,
+      ),
+    ];
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: fields
+              .map(
+                (f) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        f.label,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.ink500,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Flexible(
+                        child: Text(
+                          f.value,
+                          textAlign: TextAlign.right,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: f.valueColor,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+              .toList(),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final rows = _extractRows(_data);
     final summaryMap = (_data is Map) ? Map<String, dynamic>.from(_data as Map) : null;
+    final isTrialBalance = widget.endpoint == '/reports/trial-balance';
 
     return Scaffold(
       appBar: AppBar(title: Text(widget.title)),
@@ -420,50 +537,53 @@ class _ReportViewerScreenState extends State<_ReportViewerScreen> {
                         )
                       else
                         for (final r in rows) ...[
-                          Card(
-                            child: Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: r.entries
-                                    .where((e) =>
-                                        e.value != null &&
-                                        e.key != 'id' &&
-                                        e.value is! Map &&
-                                        e.value is! List)
-                                    .take(6)
-                                    .map(
-                                      (e) => Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                            vertical: 2),
-                                        child: Row(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.spaceBetween,
-                                          children: [
-                                            Text(ErpFormat.titleize(e.key),
-                                                style: const TextStyle(
-                                                    fontSize: 12,
-                                                    color: AppColors.ink500)),
-                                            Flexible(
-                                              child: Text(
-                                                e.value is num
-                                                    ? ErpFormat.number(
-                                                        e.value as num)
-                                                    : e.value.toString(),
-                                                textAlign: TextAlign.right,
-                                                style: const TextStyle(
-                                                    fontSize: 12.5,
-                                                    fontWeight: FontWeight.w600),
+                          if (isTrialBalance)
+                            _buildTrialBalanceRowCard(r)
+                          else
+                            Card(
+                              child: Padding(
+                                padding: const EdgeInsets.all(12),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: r.entries
+                                      .where((e) =>
+                                          e.value != null &&
+                                          e.key != 'id' &&
+                                          e.value is! Map &&
+                                          e.value is! List)
+                                      .take(6)
+                                      .map(
+                                        (e) => Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                              vertical: 2),
+                                          child: Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.spaceBetween,
+                                            children: [
+                                              Text(ErpFormat.titleize(e.key),
+                                                  style: const TextStyle(
+                                                      fontSize: 12,
+                                                      color: AppColors.ink500)),
+                                              Flexible(
+                                                child: Text(
+                                                  e.value is num
+                                                      ? ErpFormat.number(
+                                                          e.value as num)
+                                                      : e.value.toString(),
+                                                  textAlign: TextAlign.right,
+                                                  style: const TextStyle(
+                                                      fontSize: 12.5,
+                                                      fontWeight: FontWeight.w600),
+                                                ),
                                               ),
-                                            ),
-                                          ],
+                                            ],
+                                          ),
                                         ),
-                                      ),
-                                    )
-                                    .toList(),
+                                      )
+                                      .toList(),
+                                ),
                               ),
                             ),
-                          ),
                           const SizedBox(height: 8),
                         ],
                     ],
